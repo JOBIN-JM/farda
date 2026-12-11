@@ -1,10 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, Pencil, Plus, Repeat, Settings2 } from "lucide-react";
 import { CATEGORIES, basketTotal, defaultPriceOf, priceOf } from "@/lib/farda/catalog";
-import { formatCompact, formatNumber, formatToman } from "@/lib/farda/format";
+import { formatCompact, formatDecimal, formatNumber, formatToman } from "@/lib/farda/format";
 import { describeSchedule, monthlyCount } from "@/lib/farda/schedule";
 import { CUSTOM_ID_PREFIX } from "@/lib/farda/items";
-import { useItems, useMonthDays, useMonthlyQty, usePlan, usePriceDate, useVisibleItems } from "@/lib/farda/store";
+import {
+  useEffectiveOverrides,
+  useItems,
+  useMonthDays,
+  useMonthlyQty,
+  usePlan,
+  usePriceDate,
+  useUsdRate,
+  useVisibleItems,
+} from "@/lib/farda/store";
+import { ItemImport } from "./item-import";
 import { ItemForm } from "./item-form";
 import { PriceEditor } from "./price-editor";
 import { ScheduleEditor } from "./schedule-editor";
@@ -17,7 +27,13 @@ export function BasketView() {
   const setSchedule = usePlan((s) => s.setSchedule);
   const monthly = useMonthlyQty();
   const monthDays = useMonthDays();
-  const priceOverrides = usePlan((s) => s.priceOverrides);
+  const priceOverrides = useEffectiveOverrides();
+  const usdPrices = usePlan((s) => s.usdPrices);
+  const usdRate = useUsdRate();
+  const usdRateManual = usePlan((s) => s.usdRateManual);
+  const feedRate = usePlan((s) => s.feed?.usd ?? null);
+  const setUsdPrice = usePlan((s) => s.setUsdPrice);
+  const setUsdRate = usePlan((s) => s.setUsdRate);
   const feedPrices = usePlan((s) => s.feed?.prices);
   const priceDate = usePriceDate();
   const setPrice = usePlan((s) => s.setPrice);
@@ -39,6 +55,10 @@ export function BasketView() {
   type PanelKind = "price" | "schedule" | "item";
   const [panel, setPanel] = useState<{ id: string; kind: PanelKind } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importCustomItems = usePlan((s) => s.importCustomItems);
+  const everyItem = useItems();
+  const existingNames = useMemo(() => everyItem.map((item) => item.name), [everyItem]);
   const toggle = (id: string, kind: PanelKind) =>
     setPanel((current) => (current?.id === id && current.kind === kind ? null : { id, kind }));
   const total = basketTotal(monthly, priceOverrides, feedPrices, items);
@@ -50,21 +70,45 @@ export function BasketView() {
       <div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold">سبد قیمت</h2>
-          <button
-            type="button"
-            aria-expanded={adding}
-            onClick={() => setAdding((open) => !open)}
-            className="flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-bold text-primary"
-          >
-            <Plus className="size-4" strokeWidth={2.25} aria-hidden="true" />
-            جنس جدید
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              aria-expanded={importing}
+              onClick={() => {
+                setImporting((open) => !open);
+                setAdding(false);
+              }}
+              className="flex min-h-11 items-center rounded-xl border border-line bg-surface px-3 text-sm font-bold text-primary"
+            >
+              چند جنس با هم
+            </button>
+            <button
+              type="button"
+              aria-expanded={adding}
+              onClick={() => {
+                setAdding((open) => !open);
+                setImporting(false);
+              }}
+              className="flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-bold text-primary"
+            >
+              <Plus className="size-4" strokeWidth={2.25} aria-hidden="true" />
+              جنس جدید
+            </button>
+          </div>
         </div>
+        {importing ? (
+          <ItemImport existingNames={existingNames} onImport={importCustomItems} onClose={() => setImporting(false)} />
+        ) : null}
         {adding ? (
           <ItemForm
             mode="new"
-            onSave={(draft) => {
-              if (addCustomItem(draft) !== null) setAdding(false);
+            usdRate={usdRate}
+            onSave={(draft, extras) => {
+              const id = addCustomItem(draft);
+              if (id === null) return;
+              if (extras.rate !== null) setUsdRate(extras.rate);
+              if (extras.usd !== null) setUsdPrice(id, extras.usd);
+              setAdding(false);
             }}
             onCancel={() => setAdding(false)}
           />
@@ -105,6 +149,7 @@ export function BasketView() {
                 const defaultPrice = defaultPriceOf(item, feedPrices);
                 const price = priceOf(item, priceOverrides, feedPrices);
                 const priceEdited = price !== defaultPrice;
+                const usdPrice = usdPrices[item.id] ?? null;
                 const editing = panel?.id === item.id && panel.kind === "price";
                 const scheduling = panel?.id === item.id && panel.kind === "schedule";
                 const editingItem = panel?.id === item.id && panel.kind === "item";
@@ -116,15 +161,21 @@ export function BasketView() {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-bold">
-                          {item.name}
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-bold">
+                          <span className="min-w-0 break-words">{item.name}</span>
                           {isUserItem ? (
-                            <span className="mr-2 rounded-full bg-bg px-2 py-0.5 text-xs font-bold text-primary">
+                            <span className="shrink-0 rounded-full bg-bg px-2 py-0.5 text-xs font-bold text-primary">
                               جنس من
                             </span>
                           ) : null}
                         </p>
                         <p className="mt-1 text-xs text-muted">هر {item.unit}</p>
+                        {usdPrice !== null ? (
+                          <p className="mt-1 text-xs text-muted tabular-nums">
+                            {formatDecimal(usdPrice, 2)} دلار
+                            {usdRate ? "" : " · نرخ دلار تعیین نشده"}
+                          </p>
+                        ) : null}
                         {priceEdited && !isUserItem ? (
                           <p className="mt-1 text-xs text-muted tabular-nums">
                             پیش‌فرض {formatCompact(defaultPrice)}
@@ -144,7 +195,7 @@ export function BasketView() {
                           {formatCompact(price)}
                           <Pencil className="size-3.5 text-muted" strokeWidth={2} aria-hidden="true" />
                         </button>
-                        {priceEdited && !editing && !isUserItem ? (
+                        {(priceEdited || usdPrice !== null) && !editing && !isUserItem ? (
                           <button
                             type="button"
                             onClick={() => resetPrice(item.id)}
@@ -160,7 +211,13 @@ export function BasketView() {
                         item={item}
                         price={price}
                         defaultPrice={defaultPrice}
+                        usd={usdPrice}
+                        rate={usdRate}
+                        manualRate={usdRateManual}
+                        feedRate={feedRate}
                         onSave={(next) => setPrice(item.id, next)}
+                        onSaveUsd={(next) => setUsdPrice(item.id, next)}
+                        onSaveRate={setUsdRate}
                         onReset={() => resetPrice(item.id)}
                         onClose={() => setPanel(null)}
                       />
@@ -215,9 +272,15 @@ export function BasketView() {
                         item={item}
                         isEdited={item.id in itemEdits}
                         hasSchedule={repeats}
-                        onSave={(draft) => {
-                          if (isUserItem) updateCustomItem(item.id, draft);
-                          else editItem(item.id, draft);
+                        usd={usdPrice}
+                        usdRate={usdRate}
+                        onSave={(draft, extras) => {
+                          if (isUserItem) {
+                            updateCustomItem(item.id, draft);
+                            if (extras.rate !== null) setUsdRate(extras.rate);
+                            if (extras.usd !== null) setUsdPrice(item.id, extras.usd);
+                            else if (usdPrice !== null) resetPrice(item.id);
+                          } else editItem(item.id, draft);
                           setPanel(null);
                         }}
                         onCancel={() => setPanel(null)}

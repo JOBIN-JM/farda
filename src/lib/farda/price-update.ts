@@ -36,6 +36,8 @@ export function median(values: number[]): number | null {
 }
 
 const KNOWN_IDS = new Set(CATALOG.map((item) => item.id));
+/** Row id for the dollar rate in prices-manual.csv, and its id in change lists. */
+export const USD_ID = "usd";
 
 function normalizeDigits(text: string): string {
   return text
@@ -49,9 +51,10 @@ function normalizeDigits(text: string): string {
  * `#` comments and a header line are skipped. Columns may be split by `,` `;` or a tab. Persian digits and
  * Persian thousands separators (٬ ،) are fine; an ASCII comma can only separate columns.
  */
-export function parseManualCsv(text: string): { prices: PriceMap; errors: string[] } {
+export function parseManualCsv(text: string): { prices: PriceMap; errors: string[]; usd?: number } {
   const prices: PriceMap = {};
   const errors: string[] = [];
+  let usd: number | undefined;
   text.split(/\r?\n/).forEach((line, index) => {
     const row = line.trim();
     if (!row || row.startsWith("#")) return;
@@ -60,7 +63,8 @@ export function parseManualCsv(text: string): { prices: PriceMap; errors: string
     const [rawId, rawPrice] = parts;
     if (rawId.toLowerCase() === "id") return; // header row, even below comment lines
     const where = `prices-manual.csv, line ${index + 1}`;
-    if (!KNOWN_IDS.has(rawId)) {
+    // "usd" is not an item: it is the dollar rate in toman per dollar.
+    if (!KNOWN_IDS.has(rawId) && rawId !== USD_ID) {
       errors.push(`${where}: unknown id "${rawId}"`);
       return;
     }
@@ -74,9 +78,10 @@ export function parseManualCsv(text: string): { prices: PriceMap; errors: string
       errors.push(`${where}: invalid price for "${rawId}"`);
       return;
     }
-    prices[rawId] = Math.round(price);
+    if (rawId === USD_ID) usd = Math.round(price);
+    else prices[rawId] = Math.round(price);
   });
-  return { prices, errors };
+  return { prices, errors, ...(usd !== undefined ? { usd } : {}) };
 }
 
 /* ---------- sources (Digikala API, Marketban / Torob pages) ---------- */
@@ -773,6 +778,52 @@ export function dumpFileName(itemId: string, index: number, url: string, ext: "h
 
 /* ---------- building and checking the feed ---------- */
 
+/** Nobitex public market stats; srcCurrency=usdt & dstCurrency=rls is the Tether price in rial. */
+export const DEFAULT_USD_URL = "https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls";
+/** A dollar outside this range (toman) is a unit mistake or a broken response, not a rate. */
+const USD_PLAUSIBLE = { min: 10_000, max: 5_000_000 };
+
+export type UsdReading =
+  | { ok: true; rial: number; toman: number; from: "latest" | "best bid/ask" }
+  | { ok: false; reason: string };
+
+function positiveAmount(value: unknown): number | null {
+  const n = typeof value === "string" ? Number(normalizeDigits(value).replace(/[,٬\s]/g, "")) : value;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * The Tether price from Nobitex `/market/stats?srcCurrency=usdt&dstCurrency=rls`:
+ * `{ status: "ok", stats: { "usdt-rls": { latest, bestBuy, bestSell, isClosed, … } } }`. Nobitex quotes
+ * the rial market in RIAL, so the toman rate is the value divided by 10. The shape is read tolerantly
+ * (strings or numbers) but a response that does not look like this is refused, never guessed at.
+ */
+export function parseNobitexUsdt(json: unknown): UsdReading {
+  if (!json || typeof json !== "object") return { ok: false, reason: "the response is not a JSON object" };
+  const { status, stats, message } = json as Record<string, unknown>;
+  if (status !== undefined && status !== "ok") {
+    return { ok: false, reason: `the API answered status "${String(status)}"${typeof message === "string" ? ` (${message})` : ""}` };
+  }
+  const market = stats && typeof stats === "object" ? (stats as Record<string, unknown>)["usdt-rls"] : undefined;
+  if (!market || typeof market !== "object") return { ok: false, reason: 'no "usdt-rls" entry in the response' };
+  const entry = market as Record<string, unknown>;
+  if (entry.isClosed === true) return { ok: false, reason: "the usdt-rls market is closed" };
+  let rial = positiveAmount(entry.latest);
+  let from: "latest" | "best bid/ask" = "latest";
+  if (rial === null) {
+    const bid = positiveAmount(entry.bestBuy);
+    const ask = positiveAmount(entry.bestSell);
+    if (bid === null || ask === null) return { ok: false, reason: "no usable latest price or best bid/ask" };
+    rial = (bid + ask) / 2;
+    from = "best bid/ask";
+  }
+  const toman = Math.round(rial / 10);
+  if (toman < USD_PLAUSIBLE.min || toman > USD_PLAUSIBLE.max) {
+    return { ok: false, reason: `${toman} toman per dollar is outside the plausible range (a rial/toman mix-up?)` };
+  }
+  return { ok: true, rial: Math.round(rial), toman, from };
+}
+
 export type Origin = "manual" | "source" | "kept";
 
 /** Manual wins, then what the sources returned, then the price already in the feed. */
@@ -819,7 +870,7 @@ export function todayIso(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-export type FeedJson = { version: 1; asOf: string; items: PriceMap };
+export type FeedJson = { version: 1; asOf: string; items: PriceMap; usd?: number };
 
 export type UpdatePlan = {
   /** null when nothing changed (nothing to write). */
@@ -834,18 +885,31 @@ export function planUpdate(input: {
   previous: PriceFeed | null;
   manual: PriceMap;
   collected: PriceMap;
+  /** Dollar rate (toman) from prices-manual.csv; wins over the fetched one. */
+  manualUsd?: number | null;
+  /** Dollar rate (toman) read from the exchange in this run. */
+  collectedUsd?: number | null;
   now?: Date;
 }): UpdatePlan {
   const now = input.now ?? new Date();
   const previousPrices = input.previous?.prices ?? {};
   const { prices, origin } = mergePrices({ previous: previousPrices, manual: input.manual, collected: input.collected });
   const changes = diffPrices(previousPrices, prices);
+  // The dollar rate: manual, else fetched, else the one already in the feed.
+  const previousUsd = input.previous?.usd;
+  const usd = input.manualUsd ?? input.collectedUsd ?? previousUsd;
+  if (usd !== undefined && usd !== null) {
+    origin[USD_ID] = input.manualUsd ? "manual" : input.collectedUsd ? "source" : "kept";
+    if (usd !== previousUsd) {
+      changes.push({ id: USD_ID, name: "USD rate (toman)", before: previousUsd ?? null, after: usd, pct: previousUsd ? (usd - previousUsd) / previousUsd : null });
+    }
+  }
   const jumps = bigJumps(changes);
   const warnings: string[] = [];
   const asOf = todayIso(now);
   if (changes.length === 0) return { feed: null, changes, jumps, origin, warnings };
 
-  const feed: FeedJson = { version: 1, asOf, items: prices };
+  const feed: FeedJson = { version: 1, asOf, items: prices, ...(usd ? { usd } : {}) };
   // The app itself must accept what we are about to publish.
   if (!parsePriceFeed(feed, now)) {
     warnings.push("the feed that was built failed the app's own validation; it will not be published");

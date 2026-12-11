@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { CalendarDays, ChartColumn, House, ShoppingBasket, Target } from "lucide-react";
 import { todayKey } from "@/lib/farda/calendar";
 import { persianMonthKey } from "@/lib/farda/format";
+import { swipeTarget } from "@/lib/farda/swipe";
 import { usePlan, usePriceDate } from "@/lib/farda/store";
 import { usePriceFeed } from "@/lib/farda/use-price-feed";
 import { BasketView } from "./basket-view";
@@ -27,6 +28,8 @@ export function AppShell() {
   const qty = usePlan((s) => s.qty);
   const schedules = usePlan((s) => s.schedules);
   const priceOverrides = usePlan((s) => s.priceOverrides);
+  const usdPrices = usePlan((s) => s.usdPrices);
+  const usdRateManual = usePlan((s) => s.usdRateManual);
   const hiddenItems = usePlan((s) => s.hiddenItems);
   const feed = usePlan((s) => s.feed);
   const priceDate = usePriceDate();
@@ -50,11 +53,29 @@ export function AppShell() {
   // defaults never overwrite a saved month.
   useEffect(() => {
     if (hydrated) recordMonth(persianMonthKey());
-  }, [hydrated, qty, schedules, priceOverrides, hiddenItems, feed, goals, recordMonth]);
+  }, [hydrated, qty, schedules, priceOverrides, usdPrices, usdRateManual, hiddenItems, feed, goals, recordMonth]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab]);
+
+  // Swiping sideways on the bottom bar moves to the next or previous section.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
+  const onNavPointerDown = (event: PointerEvent) => {
+    swiped.current = false;
+    swipeStart.current = { x: event.clientX, y: event.clientY };
+  };
+  const onNavPointerUp = (event: PointerEvent) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) return;
+    const index = TABS.findIndex((item) => item.id === tab);
+    const target = swipeTarget(index, TABS.length, event.clientX - start.x, event.clientY - start.y);
+    if (target === null) return;
+    swiped.current = true;
+    setTab(TABS[target].id);
+  };
 
   return (
     <div className="min-h-dvh bg-bg text-ink">
@@ -78,7 +99,22 @@ export function AppShell() {
 
       <ReminderPrompt enabled={hydrated} />
 
-      <nav className="nav-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface" aria-label="بخش‌های اصلی">
+      <nav
+        className="nav-safe fixed inset-x-0 bottom-0 z-20 touch-pan-y border-t border-line bg-surface"
+        aria-label="بخش‌های اصلی"
+        onPointerDown={onNavPointerDown}
+        onPointerUp={onNavPointerUp}
+        onPointerCancel={() => {
+          swipeStart.current = null;
+        }}
+        onClickCapture={(event) => {
+          // A swipe that began and ended on the same button must not also count as a tap on it.
+          if (!swiped.current) return;
+          swiped.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
         <div className="mx-auto grid w-full max-w-xl grid-cols-5">
           {TABS.map((item) => {
             const Icon = item.icon;

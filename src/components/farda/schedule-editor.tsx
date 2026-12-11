@@ -61,6 +61,15 @@ export function ScheduleEditor({
     existing?.kind === "monthly" ? existing.dayOfMonth : jalaliOf(defaultAnchor).day,
   );
   const [qty, setQty] = useState(schedule ? String(schedule.qty) : "");
+  // Different amounts on different weekdays ("2 eggs on Sat and Sun, 5 on Mon and Tue").
+  const [separate, setSeparate] = useState(schedule?.qtyByWeekday !== undefined && existing?.kind === "weekdays");
+  const [perDay, setPerDay] = useState<Record<number, string>>(() => {
+    const start: Record<number, string> = {};
+    for (const day of existing?.kind === "weekdays" ? existing.days : []) {
+      start[day] = String(schedule?.qtyByWeekday?.[day] ?? schedule?.qty ?? "");
+    }
+    return start;
+  });
 
   if (!portion) return null;
 
@@ -70,9 +79,21 @@ export function ScheduleEditor({
       : kind === "every-n-days"
         ? { kind, n: parseDigits(everyN), anchor }
         : { kind, dayOfMonth };
-  // Keep skips / one-off days / per-weekday quantities from an earlier version of this schedule.
-  const candidate = cleanSchedule({ ...schedule, recurrence, qty: parseDigits(qty) });
-  const valid = candidate !== null && candidate.qty > 0;
+  const sortedDays = [...weekdays].sort((a, b) => a - b);
+  const amountOf = (day: number) => parseDigits(perDay[day] ?? qty);
+  const byWeekday =
+    kind === "weekdays" && separate && sortedDays.length > 0
+      ? Object.fromEntries(sortedDays.map((day) => [day, amountOf(day)]))
+      : undefined;
+  // One-off extra days and skips of an earlier version stay; the amounts follow what is on screen.
+  const candidate = cleanSchedule({
+    ...schedule,
+    recurrence,
+    qty: byWeekday ? amountOf(sortedDays[0]) : parseDigits(qty),
+    qtyByWeekday: byWeekday,
+  });
+  const everyDayFilled = byWeekday === undefined || sortedDays.every((day) => amountOf(day) > 0);
+  const valid = candidate !== null && candidate.qty > 0 && everyDayFilled;
 
   const times = candidate ? scheduledDays(candidate, monthDays).length : 0;
   const portions = candidate ? monthlyCount(candidate, monthDays) : 0;
@@ -80,6 +101,12 @@ export function ScheduleEditor({
 
   function toggleWeekday(day: number) {
     setWeekdays((current) => (current.includes(day) ? current.filter((d) => d !== day) : [...current, day]));
+  }
+
+  function setSeparateAmounts(on: boolean) {
+    setSeparate(on);
+    // Every chosen day starts from the amount already typed, so turning this on changes nothing by itself.
+    if (on) setPerDay((current) => Object.fromEntries(sortedDays.map((day) => [day, current[day] ?? qty])));
   }
 
   return (
@@ -130,6 +157,29 @@ export function ScheduleEditor({
               </button>
             ))}
           </div>
+          {weekdays.length > 0 ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={separate}
+              onClick={() => setSeparateAmounts(!separate)}
+              className="mt-2 flex min-h-11 w-full items-center justify-between gap-3 text-start"
+            >
+              <span className="text-sm font-bold">برای هر روز مقدار جدا</span>
+              <span
+                aria-hidden="true"
+                className={`flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                  separate ? "bg-primary" : "bg-line"
+                }`}
+              >
+                <span
+                  className={`size-6 rounded-full bg-surface shadow transition-transform ${
+                    separate ? "-translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </span>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -192,6 +242,30 @@ export function ScheduleEditor({
         </>
       ) : null}
 
+      {kind === "weekdays" && separate && sortedDays.length > 0 ? (
+        <div className="flex flex-col gap-2" role="group" aria-label="مقدار هر روز">
+          {sortedDays.map((day) => (
+            <div key={day} className="flex items-center gap-2">
+              <label className="w-24 shrink-0 text-sm text-muted" htmlFor={`qty-${item.id}-${day}`}>
+                {WEEKDAY_NAMES[day]}
+              </label>
+              <span className={`${fieldClass} flex-1`}>
+                <input
+                  id={`qty-${item.id}-${day}`}
+                  inputMode="numeric"
+                  className={inputClass}
+                  value={perDay[day] ?? qty}
+                  placeholder="۰"
+                  onChange={(event) => setPerDay((current) => ({ ...current, [day]: event.target.value }))}
+                  onFocus={(event) => event.target.select()}
+                />
+                <span className="shrink-0 text-sm text-muted">{portion.label}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
       <label className="text-sm text-muted" htmlFor={`qty-${item.id}`}>
         هر بار چقدر؟
       </label>
@@ -207,6 +281,8 @@ export function ScheduleEditor({
         />
         <span className="shrink-0 text-sm text-muted">{portion.label}</span>
       </span>
+        </>
+      )}
 
       <p className="text-xs leading-5 text-muted tabular-nums" aria-live="polite">
         {valid
@@ -215,6 +291,8 @@ export function ScheduleEditor({
             ` ≈ ${formatCompact(purchaseUnits * price)}`
           : kind === "weekdays" && weekdays.length === 0
             ? "حداقل یک روز را انتخاب کن."
+            : kind === "weekdays" && separate && !everyDayFilled
+              ? "مقدار هر روز را وارد کن."
             : kind === "every-n-days" && parseDigits(everyN) < 1
               ? "تعداد روز را وارد کن."
               : `مقدار هر بار را به ${portion.label} وارد کن.`}

@@ -14,7 +14,7 @@ import {
 import { isDayKey, monthDaysOfKey, monthKeyOf, todayKey, type DayKey } from "./calendar.ts";
 import { formatFeedDate } from "./format.ts";
 import { cleanExpense, cleanExpenses, monthPool, patchExpense, type Expense, type ExpensePatch } from "./budget.ts";
-import type { MonthRecord } from "./history.ts";
+import { sameItems, sanitizeMonthItems, snapshotItems, type MonthRecord } from "./history.ts";
 import {
   MAX_CUSTOM_ITEMS,
   cleanCustomItem,
@@ -32,6 +32,8 @@ import {
 } from "./items.ts";
 import { monthlySetAside, snapMonths } from "./money.ts";
 import { cleanPriceMap, isNewerFeed, restoreFeed, type PriceFeed } from "./price-feed.ts";
+import { nameKey } from "./items-import.ts";
+import { cleanUsdAmount, cleanUsdPrices, cleanUsdRate, effectiveOverrides, effectiveRate, type UsdPrices } from "./usd.ts";
 import { DEFAULT_REMINDER, cleanDayList, cleanReminder, type ReminderSettings } from "./reminder.ts";
 import { cleanSchedule, monthlyQty, type Schedule } from "./schedule.ts";
 
@@ -60,6 +62,10 @@ type Persisted = {
   /** Ids of built-in items hidden from the basket. Their quantity, schedule and price edits are kept. */
   hiddenItems: string[];
   priceOverrides: PriceOverrides;
+  /** Items priced in dollars by the user. Converted at the dollar rate; they replace a toman price edit. */
+  usdPrices: UsdPrices;
+  /** Dollar rate (toman) the user typed. Null = use the one in the price feed. */
+  usdRateManual: number | null;
   /** Latest downloaded price feed (null until one has been fetched). */
   feed: PriceFeed | null;
   history: Record<string, MonthRecord>;
@@ -123,9 +129,14 @@ function sanitizeHistory(raw: unknown): Record<string, MonthRecord> {
   if (!raw || typeof raw !== "object") return clean;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!/^\d{4}-\d{2}$/.test(key) || !value || typeof value !== "object") continue;
-    const { basket, saved } = value as Partial<MonthRecord>;
+    const { basket, saved, items } = value as Partial<MonthRecord>;
     if (typeof basket !== "number" || !Number.isFinite(basket)) continue;
-    clean[key] = { basket, saved: typeof saved === "number" && Number.isFinite(saved) ? saved : 0 };
+    const lines = sanitizeMonthItems(items);
+    clean[key] = {
+      basket,
+      saved: typeof saved === "number" && Number.isFinite(saved) ? saved : 0,
+      ...(lines ? { items: lines } : {}),
+    };
   }
   return clean;
 }
@@ -140,6 +151,8 @@ function freshPersisted(): Persisted {
     itemEdits: {},
     hiddenItems: [],
     priceOverrides: {},
+    usdPrices: {},
+    usdRateManual: null,
     feed: null,
     history: {},
     expenses: [],
@@ -160,6 +173,12 @@ type Plan = Persisted & {
   setSchedule: (id: string, schedule: Schedule | null) => void;
   /** Add an item to the basket. Returns its id, or null if the input is invalid or the limit is reached. */
   addCustomItem: (draft: ItemDraft) => string | null;
+  /**
+   * Add many custom items at once (pasted text). Unlike one added by hand they start at 0 in the basket,
+   * so a long list does not change the budget until quantities are set. A name that already exists
+   * (built-in or custom) is skipped, and the 100-item limit is respected.
+   */
+  importCustomItems: (drafts: readonly ItemDraft[]) => { added: number; skipped: number };
   updateCustomItem: (id: string, draft: ItemDraft) => void;
   removeCustomItem: (id: string) => void;
   /** Edit a built-in item's name, unit, category or consumption unit (its price is a price override). */
@@ -171,6 +190,10 @@ type Plan = Persisted & {
   showItem: (id: string) => void;
   setPrice: (id: string, n: number) => void;
   resetPrice: (id: string) => void;
+  /** Price an item in dollars (it then follows the dollar rate). */
+  setUsdPrice: (id: string, usd: number) => void;
+  /** Set the dollar rate in toman; null goes back to the feed's rate. */
+  setUsdRate: (rate: number | null) => void;
   /** Adopt a downloaded feed if it is newer than the one we have. */
   applyFeed: (feed: PriceFeed) => void;
   /** Snapshot this month's basket and confirmed savings into the history. */
@@ -222,14 +245,24 @@ export const usePlan = create<Plan>()(
         const price = Math.min(MAX_ITEM_PRICE, Math.round(n));
         if (!Number.isFinite(price) || price <= 0) return;
         const { [id]: _previous, ...rest } = get().priceOverrides;
+        const { [id]: _usd, ...usdPrices } = get().usdPrices;
         const isDefault = price === defaultPriceOf(item, get().feed?.prices);
-        set({ priceOverrides: isDefault ? rest : { ...rest, [id]: price } });
+        set({ priceOverrides: isDefault ? rest : { ...rest, [id]: price }, usdPrices });
       },
       resetPrice: (id) => {
-        if (!(id in get().priceOverrides)) return;
+        if (!(id in get().priceOverrides) && !(id in get().usdPrices)) return;
         const { [id]: _removed, ...rest } = get().priceOverrides;
-        set({ priceOverrides: rest });
+        const { [id]: _usd, ...usdPrices } = get().usdPrices;
+        set({ priceOverrides: rest, usdPrices });
       },
+      setUsdPrice: (id, usd) => {
+        if (!currentItems(get()).some((entry) => entry.id === id)) return;
+        const amount = cleanUsdAmount(usd);
+        if (amount === null) return;
+        const { [id]: _previous, ...priceOverrides } = get().priceOverrides;
+        set({ usdPrices: { ...get().usdPrices, [id]: amount }, priceOverrides });
+      },
+      setUsdRate: (rate) => set({ usdRateManual: rate === null ? null : cleanUsdRate(rate) }),
       applyFeed: (feed) => {
         if (!isNewerFeed(feed, get().feed)) return;
         // An edit that now matches the new default is redundant; every other edit stays.
@@ -237,7 +270,9 @@ export const usePlan = create<Plan>()(
         for (const item of currentItems(get())) {
           if (priceOverrides[item.id] === defaultPriceOf(item, feed.prices)) delete priceOverrides[item.id];
         }
-        set({ feed, priceOverrides });
+        // A feed without a dollar rate keeps the last rate we had, like prices do.
+        const previousRate = get().feed?.usd;
+        set({ feed: !feed.usd && previousRate ? { ...feed, usd: previousRate } : feed, priceOverrides });
       },
       addCustomItem: (draft) => {
         const state = get();
@@ -247,6 +282,21 @@ export const usePlan = create<Plan>()(
         // A new item starts at one unit so it shows up in the basket right away.
         set({ customItems: [...state.customItems, item], qty: { ...state.qty, [item.id]: 1 } });
         return item.id;
+      },
+      importCustomItems: (drafts) => {
+        const state = get();
+        const taken = new Set(currentItems(state).map((item) => nameKey(item.name)));
+        const added: CatalogItem[] = [];
+        for (const draft of drafts) {
+          if (state.customItems.length + added.length >= MAX_CUSTOM_ITEMS) break;
+          if (taken.has(nameKey(draft.name))) continue;
+          const item = cleanCustomItem({ ...draft, id: newCustomId() });
+          if (!item) continue;
+          taken.add(nameKey(item.name));
+          added.push(item);
+        }
+        if (added.length > 0) set({ customItems: [...state.customItems, ...added] });
+        return { added: added.length, skipped: drafts.length - added.length };
       },
       updateCustomItem: (id, draft) => {
         const state = get();
@@ -263,13 +313,18 @@ export const usePlan = create<Plan>()(
         if (!next) return;
         const schedules = { ...state.schedules };
         const priceOverrides = { ...state.priceOverrides };
+        const usdPrices = { ...state.usdPrices };
         // Without a consumption unit a schedule has no meaning; a new base price replaces any quick edit.
         if (!next.portion) delete schedules[id];
-        if (next.price !== existing.price) delete priceOverrides[id];
+        if (next.price !== existing.price) {
+          delete priceOverrides[id];
+          delete usdPrices[id];
+        }
         set({
           customItems: state.customItems.map((item) => (item.id === id ? next : item)),
           schedules,
           priceOverrides,
+          usdPrices,
         });
       },
       removeCustomItem: (id) => {
@@ -278,7 +333,8 @@ export const usePlan = create<Plan>()(
         const { [id]: _qty, ...qty } = state.qty;
         const { [id]: _schedule, ...schedules } = state.schedules;
         const { [id]: _price, ...priceOverrides } = state.priceOverrides;
-        set({ customItems: state.customItems.filter((item) => item.id !== id), qty, schedules, priceOverrides });
+        const { [id]: _usd, ...usdPrices } = state.usdPrices;
+        set({ customItems: state.customItems.filter((item) => item.id !== id), qty, schedules, priceOverrides, usdPrices });
       },
       editItem: (id, draft) => {
         const state = get();
@@ -338,7 +394,11 @@ export const usePlan = create<Plan>()(
         const state = get();
         const items = currentItems(state);
         const monthly = monthlyQty(state.qty, state.schedules, monthDaysOfKey(monthKey), portionsPerUnit(items));
-        const basket = basketTotal(monthly, state.priceOverrides, state.feed?.prices, visibleItems(items, state.hiddenItems));
+        const shown = visibleItems(items, state.hiddenItems);
+        const rate = effectiveRate(state.usdRateManual, state.feed?.usd);
+        const overrides = effectiveOverrides(state.priceOverrides, state.usdPrices, rate?.rate ?? null);
+        const basket = basketTotal(monthly, overrides, state.feed?.prices, shown);
+        const lines = snapshotItems(monthly, overrides, state.feed?.prices, shown);
         const saved = state.goals.reduce(
           (sum, goal) =>
             goal.checkInKey === monthKey
@@ -347,8 +407,11 @@ export const usePlan = create<Plan>()(
           0,
         );
         const current = state.history[monthKey];
-        if (current && current.basket === basket && current.saved === saved) return;
-        const history = { ...state.history, [monthKey]: { basket, saved } };
+        if (current && current.basket === basket && current.saved === saved && sameItems(current.items, lines)) return;
+        const history = {
+          ...state.history,
+          [monthKey]: { basket, saved, ...(lines.length > 0 ? { items: lines } : {}) },
+        };
         const keys = Object.keys(history).sort();
         for (const old of keys.slice(0, Math.max(0, keys.length - MAX_HISTORY_MONTHS))) delete history[old];
         set({ history });
@@ -429,6 +492,8 @@ export const usePlan = create<Plan>()(
         itemEdits: state.itemEdits,
         hiddenItems: state.hiddenItems,
         priceOverrides: state.priceOverrides,
+        usdPrices: state.usdPrices,
+        usdRateManual: state.usdRateManual,
         feed: state.feed,
         history: state.history,
         expenses: state.expenses,
@@ -466,6 +531,8 @@ export const usePlan = create<Plan>()(
           // These see every item, hidden or not, so a hidden item keeps its schedule and price.
           schedules: sanitizeSchedules(saved.schedules, items),
           priceOverrides: cleanPriceMap(saved.priceOverrides, items),
+          usdPrices: cleanUsdPrices(saved.usdPrices, items),
+          usdRateManual: cleanUsdRate(saved.usdRateManual),
           feed: restoreFeed(saved.feed),
           history: sanitizeHistory(saved.history),
           expenses: cleanExpenses(saved.expenses),
@@ -502,6 +569,21 @@ export function useVisibleItems(): CatalogItem[] {
   return useMemo(() => visibleItems(items, hiddenItems), [items, hiddenItems]);
 }
 
+/** The dollar rate in use (toman per dollar) and where it came from, or null when there is none. */
+export function useUsdRate() {
+  const manual = usePlan((s) => s.usdRateManual);
+  const fromFeed = usePlan((s) => s.feed?.usd);
+  return useMemo(() => effectiveRate(manual, fromFeed), [manual, fromFeed]);
+}
+
+/** Price edits in toman, including the items the user priced in dollars at the current rate. */
+export function useEffectiveOverrides(): PriceOverrides {
+  const priceOverrides = usePlan((s) => s.priceOverrides);
+  const usdPrices = usePlan((s) => s.usdPrices);
+  const rate = useUsdRate();
+  return useMemo(() => effectiveOverrides(priceOverrides, usdPrices, rate?.rate ?? null), [priceOverrides, usdPrices, rate]);
+}
+
 /** Days of the current Persian month. */
 export function useMonthDays(): DayKey[] {
   // Scheduled items are empty on the first render, so server and client markup agree.
@@ -532,7 +614,7 @@ export function useMonthPool() {
   const budget = usePlan((s) => s.budget);
   const goals = usePlan((s) => s.goals);
   const activeGoalId = usePlan((s) => s.activeGoalId);
-  const priceOverrides = usePlan((s) => s.priceOverrides);
+  const priceOverrides = useEffectiveOverrides();
   const feedPrices = usePlan((s) => s.feed?.prices);
   const monthly = useMonthlyQty();
   const items = useVisibleItems();

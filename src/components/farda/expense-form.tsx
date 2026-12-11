@@ -1,7 +1,11 @@
 import { useId, useState } from "react";
 import { MAX_EXPENSE, MAX_NOTE_LENGTH, expenseDayChoices } from "@/lib/farda/budget";
 import type { DayKey } from "@/lib/farda/calendar";
-import { formatDayLabel, formatWords, parseDigits } from "@/lib/farda/format";
+import { formatDayLabel, formatWords } from "@/lib/farda/format";
+import { MONEY_UNITS, moneyHint, parseMoney, type MoneyUnit } from "@/lib/farda/money-input";
+import { MoneyUnitPicker } from "./money-unit-picker";
+
+const EXPENSE_UNITS: readonly MoneyUnit[] = ["toman", "thousand", "million"];
 
 /**
  * Amount (exact toman, spelled out underneath) + optional note. For a new expense it
@@ -34,8 +38,11 @@ export function ExpenseForm({
     dayChoices ? (dayChoices.includes(initial!.day!) ? initial!.day : dayChoices[0]) : undefined,
   );
 
-  const amount = parseDigits(draft);
+  const [unit, setUnit] = useState<Exclude<MoneyUnit, "usd">>("toman");
+  const amount = parseMoney(draft, unit);
   const valid = amount > 0 && amount <= MAX_EXPENSE;
+  const hint = moneyHint(draft, unit, amount);
+  const unitLabel = MONEY_UNITS.find((entry) => entry.id === unit)?.label ?? "تومان";
 
   return (
     <form
@@ -53,11 +60,12 @@ export function ExpenseForm({
       <label htmlFor={id} className="text-sm text-muted">
         {initial ? "مبلغ خرج" : "چقدر خرج کردی؟"}
       </label>
+      <MoneyUnitPicker value={unit} onChange={(next) => setUnit(next as Exclude<MoneyUnit, "usd">)} units={EXPENSE_UNITS} />
       <span className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-primary">
         <input
           id={id}
           autoFocus={autoFocus || initial !== undefined}
-          inputMode="numeric"
+          inputMode={unit === "toman" ? "numeric" : "decimal"}
           className="min-h-11 w-full min-w-0 bg-transparent py-2 text-base text-ink tabular-nums outline-none"
           value={draft}
           placeholder="۰"
@@ -66,11 +74,21 @@ export function ExpenseForm({
             if (initial) event.target.select();
           }}
         />
-        <span className="shrink-0 text-sm text-muted">تومان</span>
+        <span className="shrink-0 text-sm text-muted">{unitLabel}</span>
       </span>
       <p className="text-xs leading-5 text-muted tabular-nums">
-        {valid ? `${formatWords(amount)} تومان` : "مبلغ را به تومان وارد کن"}
+        {valid ? `${formatWords(amount)} تومان` : "مبلغ را وارد کن"}
       </p>
+      {hint ? (
+        <button
+          type="button"
+          className="min-h-11 rounded-xl border border-primary/40 bg-primary-soft px-3 py-2 text-start text-xs font-bold leading-5 text-primary"
+          onClick={() => setUnit(hint.switchTo)}
+        >
+          {hint.text}
+        </button>
+      ) : null}
+      <p className="text-xs leading-5 text-muted">فقط خرج‌های بیرون از سبد را ثبت کن؛ اقلام سبد قبلاً در بودجه حساب شده‌اند.</p>
       {dayChoices ? (
         <>
           <label htmlFor={dayId} className="text-sm text-muted">
