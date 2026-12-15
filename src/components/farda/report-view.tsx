@@ -209,6 +209,9 @@ export function ReportView() {
                     ) : null}
                     <span className="mt-1 flex flex-wrap gap-x-2 text-xs text-muted tabular-nums">
                       {row.basket !== null ? <span>سبد {formatCompact(row.basket)}</span> : null}
+                      {row.paid !== undefined ? <span>خرید واقعی {formatCompact(row.paid)}</span> : null}
+                      {row.discounts ? <span>تخفیف {formatCompact(row.discounts)}</span> : null}
+                      {row.planned !== undefined ? <span>برنامه {formatCompact(row.planned)}</span> : null}
                       {row.extras > 0 ? <span>خرج روزانه {formatCompact(row.extras)}</span> : null}
                       <span>
                         {row.saved > 0 ? `کنارگذاشت ${formatCompact(row.saved)}` : "کنارگذاشت ثبت نشده"}

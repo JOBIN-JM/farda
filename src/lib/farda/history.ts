@@ -16,10 +16,17 @@ export type MonthItem = {
 
 /** Snapshot of a month's basket and confirmed savings, frozen once the month is over. */
 export type MonthRecord = {
+  /** What the month's basket costs: real payments plus the planned part not bought yet. */
   basket: number;
   saved: number;
   /** What the basket held and at what prices. Missing for months saved before this was recorded. */
   items?: MonthItem[];
+  /** The plain plan of the month, before any purchase. Only saved for months that have purchases. */
+  planned?: number;
+  /** Real money paid for purchases that month, after discounts. Only saved for months that have purchases. */
+  paid?: number;
+  /** Discounts received that month. Only saved for months that have purchases. */
+  discounts?: number;
 };
 
 const MAX_MONTH_ITEMS = 200;
@@ -85,6 +92,10 @@ export type MonthRow = {
   /** Null for a month that only has logged spending and no basket snapshot. */
   basket: number | null;
   saved: number;
+  /** Set for months that have logged purchases. */
+  planned?: number;
+  paid?: number;
+  discounts?: number;
   /** Spending logged day by day, outside the basket. */
   extras: number;
   total: number;
@@ -119,7 +130,14 @@ export function monthRows(
       const extras = extrasByMonth.get(key) ?? 0;
       const basket = record ? record.basket : null;
       const saved = record?.saved ?? 0;
-      return { key, basket, saved, extras, total: (basket ?? 0) + saved + extras };
+      return {
+        key,
+        basket,
+        saved,
+        ...(record?.paid !== undefined ? { planned: record.planned, paid: record.paid, discounts: record.discounts } : {}),
+        extras,
+        total: (basket ?? 0) + saved + extras,
+      };
     });
 }
 

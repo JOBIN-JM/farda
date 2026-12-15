@@ -11,7 +11,10 @@ import { qtyOn, scheduledDays, type Schedule } from "./schedule.ts";
  * Stock units: the consumption unit (ml, g, eggs) or the purchase unit when the item has none.
  */
 
-/** Amount on hand at the END of `day` (counted by hand). */
+/**
+ * Amount on hand at the END of `day` (counted by hand). A purchase of that day counts on top of it when it was
+ * logged at or after `at`; one logged earlier is already in the number the user counted.
+ */
 export type StockCount = { base: number; day: DayKey; at: number };
 
 /** Stock units used on a day. */
@@ -127,7 +130,7 @@ export function stockAt(flow: Pick<ItemFlow, "count" | "usage" | "purchases">, d
     }
     const bought = new Map<DayKey, number>();
     for (const p of purchases) {
-      const counts = p.day > from ? p.day <= day : p.day === from && p.at > at;
+      const counts = p.day > from ? p.day <= day : p.day === from && p.at >= at;
       if (counts) bought.set(p.day, (bought.get(p.day) ?? 0) + p.base);
     }
     let stock = base + (bought.get(from) ?? 0);
@@ -141,7 +144,7 @@ export function stockAt(flow: Pick<ItemFlow, "count" | "usage" | "purchases">, d
   const low = dayDiff(anchor.day, day) > MAX_STOCK_DAYS ? addDays(anchor.day, -MAX_STOCK_DAYS) : day;
   let stock = anchor.base;
   for (const p of purchases) {
-    if (p.day > low && p.day <= anchor.day && !(p.day === anchor.day && p.at > anchor.at)) stock -= p.base;
+    if (p.day > low && p.day <= anchor.day && !(p.day === anchor.day && p.at >= anchor.at)) stock -= p.base;
   }
   for (let d = addDays(low, 1); d <= anchor.day; d = addDays(d, 1)) stock += usage(d);
   return round6(Math.max(0, stock));

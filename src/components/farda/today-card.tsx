@@ -1,6 +1,7 @@
 import type { DayKey } from "@/lib/farda/calendar";
 import { formatCompact, formatDayLabel } from "@/lib/farda/format";
 import { usePlan } from "@/lib/farda/store";
+import { useTodayRoutine } from "@/lib/farda/use-today-routine";
 import { useTodayBudget } from "@/lib/farda/use-today-budget";
 import { BudgetNotes } from "./day-budget-card";
 import { ExpenseForm } from "./expense-form";
@@ -10,6 +11,7 @@ import { Card } from "./ui";
 export function TodayCard({ today, onOpenCalendar }: { today: DayKey; onOpenCalendar: () => void }) {
   const addExpense = usePlan((s) => s.addExpense);
   const { budget } = useTodayBudget(today);
+  const routine = useTodayRoutine(today);
   const over = budget !== null && budget.remaining < 0;
 
   return (
@@ -33,6 +35,43 @@ export function TodayCard({ today, onOpenCalendar }: { today: DayKey; onOpenCale
           <div className="mt-2">
             <BudgetNotes budget={budget} isToday />
           </div>
+        </div>
+      ) : null}
+
+      {budget ? (
+        <div className="mt-4 rounded-xl bg-bg p-3">
+          <dl className="grid grid-cols-3 gap-2 text-center">
+            <div>
+              <dt className="text-xs text-muted">آزاد</dt>
+              <dd className="mt-1 text-sm font-extrabold tabular-nums">{formatCompact(Math.round(budget.allowance))}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">مصرف روتین</dt>
+              <dd className="mt-1 text-sm font-extrabold tabular-nums">{formatCompact(routine.total)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">کل امروز</dt>
+              <dd className="mt-1 text-sm font-extrabold tabular-nums text-primary">
+                {formatCompact(Math.round(budget.allowance) + routine.total)}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-xs leading-5 text-muted">
+            «آزاد» پولی است که هر طور خواستی خرج می‌کنی. مصرف روتین پول اقلام برنامه‌دار امروز است و قبلاً در سبد ماه
+            حساب شده؛ از «آزاد» کم نمی‌شود.
+          </p>
+          {routine.lines.length > 0 ? (
+            <ul className="mt-2 flex flex-col border-t border-line pt-1">
+              {routine.lines.map((line) => (
+                <li key={line.id} className="flex items-baseline justify-between gap-3 py-1 text-xs tabular-nums">
+                  <span className="min-w-0 break-words">
+                    {line.name} · {formatCompact(line.qty)} {line.label}
+                  </span>
+                  <span className="shrink-0 text-muted">{formatCompact(Math.round(line.cost))}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
 

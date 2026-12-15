@@ -8,6 +8,7 @@ import {
   basketTotal,
   defaultPriceOf,
   portionsPerUnit,
+  priceOf,
   type CatalogItem,
   type PriceOverrides,
 } from "./catalog.ts";
@@ -36,6 +37,20 @@ import { nameKey } from "./items-import.ts";
 import { cleanUsdAmount, cleanUsdPrices, cleanUsdRate, effectiveOverrides, effectiveRate, type UsdPrices } from "./usd.ts";
 import { DEFAULT_REMINDER, cleanDayList, cleanReminder, type ReminderSettings } from "./reminder.ts";
 import { cleanSchedule, monthlyQty, type Schedule } from "./schedule.ts";
+import {
+  addPurchase as appendPurchase,
+  buildPurchase,
+  cleanPurchases,
+  removePurchase as withoutPurchase,
+  updatePurchase as replacePurchase,
+  type Purchase,
+  type PurchaseDraft,
+} from "./purchases.ts";
+import { priceAfterPurchase } from "./purchase-price.ts";
+import { cleanStockCount, cleanStockCounts, flowsFor, tracksStock, type StockCount } from "./stock.ts";
+import { forecastMonth, type MonthForecast } from "./forecast.ts";
+import { addOneOffsToMonthly, buildOneOff, cleanOneOffs, type OneOffUse } from "./one-off.ts";
+import { addPriceLogEntry, cleanPriceLog, cleanPriceLogEntry, type PriceLogEntry } from "./price-log.ts";
 
 export type Goal = {
   id: string;
@@ -71,6 +86,14 @@ type Persisted = {
   history: Record<string, MonthRecord>;
   /** Spending outside the basket, by day. */
   expenses: Expense[];
+  /** Things the user bought, with what was paid. Real money; the basket plan is only the plan. */
+  purchases: Purchase[];
+  /** Prices the user saw, per item, with an optional note (the shop). */
+  priceLog: PriceLogEntry[];
+  /** The last time the user said how much of an item is at home. Stock is worked out from it. */
+  stockCounts: Record<string, StockCount>;
+  /** Things used on one day outside any repeat schedule. They add to that month's need for the item. */
+  oneOffs: OneOffUse[];
   reminder: ReminderSettings;
   /** Days the user confirmed (logged everything, or had nothing to log). */
   reviewedDays: DayKey[];
@@ -80,6 +103,10 @@ type Persisted = {
   goals: Goal[];
   activeGoalId: string;
 };
+
+function newId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 function clampRate(n: number, max = 300): number {
   if (!Number.isFinite(n)) return 0;
@@ -129,12 +156,14 @@ function sanitizeHistory(raw: unknown): Record<string, MonthRecord> {
   if (!raw || typeof raw !== "object") return clean;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!/^\d{4}-\d{2}$/.test(key) || !value || typeof value !== "object") continue;
-    const { basket, saved, items } = value as Partial<MonthRecord>;
+    const { basket, saved, items, planned, paid, discounts } = value as Partial<MonthRecord>;
     if (typeof basket !== "number" || !Number.isFinite(basket)) continue;
     const lines = sanitizeMonthItems(items);
+    const amount = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
     clean[key] = {
       basket,
       saved: typeof saved === "number" && Number.isFinite(saved) ? saved : 0,
+      ...(amount(paid) ? { paid, ...(amount(planned) ? { planned } : {}), ...(amount(discounts) ? { discounts } : {}) } : {}),
       ...(lines ? { items: lines } : {}),
     };
   }
@@ -156,6 +185,10 @@ function freshPersisted(): Persisted {
     feed: null,
     history: {},
     expenses: [],
+    purchases: [],
+    priceLog: [],
+    stockCounts: {},
+    oneOffs: [],
     reminder: DEFAULT_REMINDER,
     reviewedDays: [],
     trackingSince: null,
@@ -194,6 +227,25 @@ type Plan = Persisted & {
   setUsdPrice: (id: string, usd: number) => void;
   /** Set the dollar rate in toman; null goes back to the feed's rate. */
   setUsdRate: (rate: number | null) => void;
+  /**
+   * Save a price the user saw (toman, or dollars for an item priced in dollars): it becomes the item's price
+   * and goes into that item's price history with the optional note. Nothing is bought.
+   */
+  recordPrice: (id: string, input: { price?: number; usd?: number; note?: string; day?: DayKey }) => void;
+  /**
+   * Log a purchase. Unless `keepItemPrice` is set, a different price paid becomes the item's price.
+   * A discount never does. Returns the purchase id, or null when the input is invalid.
+   */
+  addPurchase: (draft: PurchaseDraft, options?: { keepItemPrice?: boolean }) => string | null;
+  /** Change a logged purchase. It never touches the item's price. Returns false when the input is invalid. */
+  updatePurchase: (id: string, draft: PurchaseDraft) => boolean;
+  /** Delete a logged purchase. A price change it caused is not undone. */
+  removePurchase: (id: string) => void;
+  /** Log something used on one day that is not in the item's schedule (consumption unit). Returns its id, or null. */
+  addOneOff: (input: { itemId: string; day: DayKey; qty: number }) => string | null;
+  removeOneOff: (id: string) => void;
+  /** Say how much of an item is at home right now (stock units; 0 = none left). Services are refused. */
+  setStock: (id: string, base: number) => void;
   /** Adopt a downloaded feed if it is newer than the one we have. */
   applyFeed: (feed: PriceFeed) => void;
   /** Snapshot this month's basket and confirmed savings into the history. */
@@ -263,6 +315,78 @@ export const usePlan = create<Plan>()(
         set({ usdPrices: { ...get().usdPrices, [id]: amount }, priceOverrides });
       },
       setUsdRate: (rate) => set({ usdRateManual: rate === null ? null : cleanUsdRate(rate) }),
+      recordPrice: (id, { price, usd, note, day }) => {
+        const item = currentItems(get()).find((entry) => entry.id === id);
+        if (!item) return;
+        const dollars = usd !== undefined ? cleanUsdAmount(usd) : null;
+        if (usd !== undefined) {
+          if (dollars === null) return;
+          get().setUsdPrice(id, dollars);
+        } else if (price !== undefined && Number.isFinite(price) && Math.round(price) > 0) {
+          get().setPrice(id, price);
+        } else {
+          return;
+        }
+        const state = get();
+        const rate = effectiveRate(state.usdRateManual, state.feed?.usd);
+        const overrides = effectiveOverrides(state.priceOverrides, state.usdPrices, rate?.rate ?? null);
+        const entry = cleanPriceLogEntry({
+          id: newId(),
+          itemId: id,
+          day: isDayKey(day) ? day : todayKey(),
+          price: priceOf(item, overrides, state.feed?.prices),
+          ...(dollars !== null ? { usd: dollars } : {}),
+          note,
+          at: Date.now(),
+        });
+        if (entry) set({ priceLog: addPriceLogEntry(state.priceLog, entry) });
+      },
+      addPurchase: (draft, options) => {
+        const state = get();
+        const item = currentItems(state).find((entry) => entry.id === draft.itemId);
+        if (!item) return null;
+        const purchase = buildPurchase(item, draft, newId(), Date.now());
+        if (!purchase) return null;
+        const rate = effectiveRate(state.usdRateManual, state.feed?.usd);
+        const overrides = effectiveOverrides(state.priceOverrides, state.usdPrices, rate?.rate ?? null);
+        const nextPrice = priceAfterPurchase({
+          current: priceOf(item, overrides, state.feed?.prices),
+          paid: purchase.price,
+          keep: options?.keepItemPrice === true,
+          usdPriced: item.id in state.usdPrices,
+        });
+        set({ purchases: appendPurchase(state.purchases, purchase) });
+        if (nextPrice !== null) get().recordPrice(item.id, { price: nextPrice, note: purchase.note, day: purchase.day });
+        return purchase.id;
+      },
+      updatePurchase: (id, draft) => {
+        const state = get();
+        const existing = state.purchases.find((purchase) => purchase.id === id);
+        const item = currentItems(state).find((entry) => entry.id === draft.itemId);
+        if (!existing || !item || !buildPurchase(item, draft, id, existing.at)) return false;
+        set({ purchases: replacePurchase(state.purchases, id, item, draft) });
+        return true;
+      },
+      setStock: (id, base) => {
+        const item = currentItems(get()).find((entry) => entry.id === id);
+        if (!item || !tracksStock(item)) return;
+        const count = cleanStockCount({ base, day: todayKey(), at: Date.now() });
+        if (count) set({ stockCounts: { ...get().stockCounts, [id]: count } });
+      },
+      addOneOff: (input) => {
+        const state = get();
+        const item = currentItems(state).find((entry) => entry.id === input.itemId);
+        const use = item ? buildOneOff(item, input, newId()) : null;
+        if (!use) return null;
+        set({ oneOffs: cleanOneOffs([...state.oneOffs, use]) });
+        return use.id;
+      },
+      removeOneOff: (id) => {
+        if (get().oneOffs.some((use) => use.id === id)) set({ oneOffs: get().oneOffs.filter((use) => use.id !== id) });
+      },
+      removePurchase: (id) => {
+        if (get().purchases.some((purchase) => purchase.id === id)) set({ purchases: withoutPurchase(get().purchases, id) });
+      },
       applyFeed: (feed) => {
         if (!isNewerFeed(feed, get().feed)) return;
         // An edit that now matches the new default is redundant; every other edit stays.
@@ -334,7 +458,16 @@ export const usePlan = create<Plan>()(
         const { [id]: _schedule, ...schedules } = state.schedules;
         const { [id]: _price, ...priceOverrides } = state.priceOverrides;
         const { [id]: _usd, ...usdPrices } = state.usdPrices;
-        set({ customItems: state.customItems.filter((item) => item.id !== id), qty, schedules, priceOverrides, usdPrices });
+        const { [id]: _count, ...stockCounts } = state.stockCounts;
+        set({
+          customItems: state.customItems.filter((item) => item.id !== id),
+          qty,
+          schedules,
+          priceOverrides,
+          usdPrices,
+          stockCounts,
+          oneOffs: state.oneOffs.filter((use) => use.itemId !== id),
+        });
       },
       editItem: (id, draft) => {
         const state = get();
@@ -393,11 +526,35 @@ export const usePlan = create<Plan>()(
       recordMonth: (monthKey) => {
         const state = get();
         const items = currentItems(state);
-        const monthly = monthlyQty(state.qty, state.schedules, monthDaysOfKey(monthKey), portionsPerUnit(items));
+        const monthDaysOfThisMonth = monthDaysOfKey(monthKey);
+        const monthly = addOneOffsToMonthly(
+          monthlyQty(state.qty, state.schedules, monthDaysOfThisMonth, portionsPerUnit(items)),
+          state.oneOffs,
+          monthDaysOfThisMonth,
+          portionsPerUnit(items),
+        );
         const shown = visibleItems(items, state.hiddenItems);
         const rate = effectiveRate(state.usdRateManual, state.feed?.usd);
         const overrides = effectiveOverrides(state.priceOverrides, state.usdPrices, rate?.rate ?? null);
-        const basket = basketTotal(monthly, overrides, state.feed?.prices, shown);
+        const planned = basketTotal(monthly, overrides, state.feed?.prices, shown);
+        const forecast = forecastMonth({
+          items: shown,
+          planned: monthly,
+          monthDays: monthDaysOfKey(monthKey),
+          purchases: state.purchases,
+          flows: flowsFor({
+            items: shown,
+            schedules: state.schedules,
+            fixedQty: state.qty,
+            counts: state.stockCounts,
+            purchases: state.purchases,
+          }),
+          overrides,
+          feedPrices: state.feed?.prices,
+        });
+        // A month with no purchase is saved exactly as before: the forecast is then the plan.
+        const basket = forecast.total;
+        const bought = forecast.paid > 0 || forecast.discounts > 0;
         const lines = snapshotItems(monthly, overrides, state.feed?.prices, shown);
         const saved = state.goals.reduce(
           (sum, goal) =>
@@ -406,12 +563,25 @@ export const usePlan = create<Plan>()(
               : sum,
           0,
         );
-        const current = state.history[monthKey];
-        if (current && current.basket === basket && current.saved === saved && sameItems(current.items, lines)) return;
-        const history = {
-          ...state.history,
-          [monthKey]: { basket, saved, ...(lines.length > 0 ? { items: lines } : {}) },
+        const record: MonthRecord = {
+          basket,
+          saved,
+          ...(bought ? { planned, paid: forecast.paid, discounts: forecast.discounts } : {}),
+          ...(lines.length > 0 ? { items: lines } : {}),
         };
+        const current = state.history[monthKey];
+        if (
+          current &&
+          current.basket === basket &&
+          current.saved === saved &&
+          current.planned === record.planned &&
+          current.paid === record.paid &&
+          current.discounts === record.discounts &&
+          sameItems(current.items, lines)
+        ) {
+          return;
+        }
+        const history = { ...state.history, [monthKey]: record };
         const keys = Object.keys(history).sort();
         for (const old of keys.slice(0, Math.max(0, keys.length - MAX_HISTORY_MONTHS))) delete history[old];
         set({ history });
@@ -497,6 +667,10 @@ export const usePlan = create<Plan>()(
         feed: state.feed,
         history: state.history,
         expenses: state.expenses,
+        purchases: state.purchases,
+        priceLog: state.priceLog,
+        stockCounts: state.stockCounts,
+        oneOffs: state.oneOffs,
         reminder: state.reminder,
         reviewedDays: state.reviewedDays,
         trackingSince: state.trackingSince,
@@ -536,6 +710,11 @@ export const usePlan = create<Plan>()(
           feed: restoreFeed(saved.feed),
           history: sanitizeHistory(saved.history),
           expenses: cleanExpenses(saved.expenses),
+          purchases: cleanPurchases(saved.purchases),
+          priceLog: cleanPriceLog(saved.priceLog),
+          // Like schedules and prices, counts are kept for hidden items too.
+          stockCounts: cleanStockCounts(saved.stockCounts, items),
+          oneOffs: cleanOneOffs(saved.oneOffs),
           reminder: cleanReminder(saved.reminder),
           reviewedDays: cleanDayList(saved.reviewedDays),
           trackingSince: isDayKey(saved.trackingSince) ? saved.trackingSince : null,
@@ -598,28 +777,56 @@ export function useMonthDays(): DayKey[] {
 export function useMonthlyQty(): Record<string, number> {
   const qty = usePlan((s) => s.qty);
   const schedules = usePlan((s) => s.schedules);
+  const oneOffs = usePlan((s) => s.oneOffs);
   const items = useItems();
   const days = useMonthDays();
   return useMemo(
-    () => monthlyQty(qty, schedules, days, portionsPerUnit(items)),
-    [qty, schedules, items, days],
+    () => addOneOffsToMonthly(monthlyQty(qty, schedules, days, portionsPerUnit(items)), oneOffs, days, portionsPerUnit(items)),
+    [qty, schedules, oneOffs, items, days],
   );
 }
 
 /**
- * This month's free pool: budget − basket − the active goal's monthly savings.
- * It is the same "می‌ماند" number the home screen shows.
+ * This month's basket as it is forecast: what was really paid for purchases plus the part of the plan not
+ * bought yet, with discounts counted. With no purchase it is exactly the planned basket.
+ */
+export function useMonthForecast(): MonthForecast & { planned: number } {
+  const qty = usePlan((s) => s.qty);
+  const schedules = usePlan((s) => s.schedules);
+  const purchases = usePlan((s) => s.purchases);
+  const counts = usePlan((s) => s.stockCounts);
+  const feedPrices = usePlan((s) => s.feed?.prices);
+  const overrides = useEffectiveOverrides();
+  const monthly = useMonthlyQty();
+  const items = useVisibleItems();
+  const days = useMonthDays();
+  return useMemo(() => {
+    const flows = flowsFor({ items, schedules, fixedQty: qty, counts, purchases });
+    const forecast = forecastMonth({ items, planned: monthly, monthDays: days, purchases, flows, overrides, feedPrices });
+    return { ...forecast, planned: basketTotal(monthly, overrides, feedPrices, items) };
+  }, [items, schedules, qty, counts, purchases, monthly, days, overrides, feedPrices]);
+}
+
+/**
+ * This month's free pool: budget − forecast basket − the active goal's monthly savings.
+ * `basket` is the forecast (paid so far + planned rest), `planned` the plain plan. It is the same "می‌ماند"
+ * number the home screen shows.
  */
 export function useMonthPool() {
   const budget = usePlan((s) => s.budget);
   const goals = usePlan((s) => s.goals);
   const activeGoalId = usePlan((s) => s.activeGoalId);
-  const priceOverrides = useEffectiveOverrides();
-  const feedPrices = usePlan((s) => s.feed?.prices);
-  const monthly = useMonthlyQty();
-  const items = useVisibleItems();
-  const basket = basketTotal(monthly, priceOverrides, feedPrices, items);
+  const forecast = useMonthForecast();
+  const basket = forecast.total;
   const goal = goals.find((item) => item.id === activeGoalId) ?? goals[0];
   const save = goal ? monthlySetAside(goal.price, goal.annualInflation, goal.months, goal.depositAnnual) : 0;
-  return { budget, basket, save, left: monthPool(budget, basket, save) };
+  return {
+    budget,
+    basket,
+    save,
+    left: monthPool(budget, basket, save),
+    planned: forecast.planned,
+    paid: forecast.paid,
+    discounts: forecast.discounts,
+  };
 }

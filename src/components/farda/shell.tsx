@@ -31,6 +31,8 @@ export function AppShell() {
   const usdPrices = usePlan((s) => s.usdPrices);
   const usdRateManual = usePlan((s) => s.usdRateManual);
   const hiddenItems = usePlan((s) => s.hiddenItems);
+  const purchases = usePlan((s) => s.purchases);
+  const stockCounts = usePlan((s) => s.stockCounts);
   const feed = usePlan((s) => s.feed);
   const priceDate = usePriceDate();
   const goals = usePlan((s) => s.goals);
@@ -53,7 +55,7 @@ export function AppShell() {
   // defaults never overwrite a saved month.
   useEffect(() => {
     if (hydrated) recordMonth(persianMonthKey());
-  }, [hydrated, qty, schedules, priceOverrides, usdPrices, usdRateManual, hiddenItems, feed, goals, recordMonth]);
+  }, [hydrated, qty, schedules, priceOverrides, usdPrices, usdRateManual, hiddenItems, feed, goals, purchases, stockCounts, recordMonth]);
 
   useEffect(() => {
     window.scrollTo(0, 0);

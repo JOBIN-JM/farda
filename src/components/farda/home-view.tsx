@@ -9,7 +9,7 @@ import { TodayCard } from "./today-card";
 import { Card, MoneyField } from "./ui";
 
 export function HomeView({ onOpenGoal, onOpenCalendar }: { onOpenGoal: () => void; onOpenCalendar: () => void }) {
-  const { budget, basket, save, left } = useMonthPool();
+  const { budget, basket, save, left, paid, discounts } = useMonthPool();
   const setBudget = usePlan((s) => s.setBudget);
   const goals = usePlan((s) => s.goals);
   const activeGoalId = usePlan((s) => s.activeGoalId);
@@ -126,6 +126,12 @@ export function HomeView({ onOpenGoal, onOpenCalendar }: { onOpenGoal: () => voi
             <dd className="mt-1 font-bold tabular-nums">{over ? "—" : formatCompact(left)}</dd>
           </div>
         </dl>
+        {paid > 0 ? (
+          <p className="mt-3 text-xs leading-5 text-muted tabular-nums">
+            «سبد» اینجا پیش‌بینی است: تا حالا {formatCompact(paid)} خریده‌ای
+            {discounts > 0 ? ` (با ${formatCompact(discounts)} تخفیف)` : ""} و باقی سبد برنامه‌ای حساب شده.
+          </p>
+        ) : null}
       </Card>
 
       <Card>

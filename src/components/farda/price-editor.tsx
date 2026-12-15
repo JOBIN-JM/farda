@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { type CatalogItem } from "@/lib/farda/catalog";
-import { formatCompact, formatDecimal, formatWords, parseDecimal, parseToman } from "@/lib/farda/format";
+import { formatCompact, formatDayLabel, formatDecimal, formatWords, parseDecimal, parseToman } from "@/lib/farda/format";
 import { MONEY_UNITS, moneyHint, parseMoney, priceInRange, type MoneyUnit } from "@/lib/farda/money-input";
 import { cleanUsdAmount, cleanUsdRate, usdToToman, type UsdRate } from "@/lib/farda/usd";
+import { MAX_PRICE_NOTE_LENGTH, type PriceLogEntry } from "@/lib/farda/price-log";
 import { MoneyUnitPicker } from "./money-unit-picker";
 
 /**
@@ -19,6 +20,7 @@ export function PriceEditor({
   rate,
   manualRate,
   feedRate,
+  history = [],
   onSave,
   onSaveUsd,
   onSaveRate,
@@ -36,8 +38,11 @@ export function PriceEditor({
   /** The rate the user typed, or null when the feed's rate is used. */
   manualRate: number | null;
   feedRate: number | null;
-  onSave: (price: number) => void;
-  onSaveUsd: (usd: number) => void;
+  /** Earlier prices of this item, newest first. */
+  history?: PriceLogEntry[];
+  /** `note` is the optional text typed under the price (for example the shop). */
+  onSave: (price: number, note?: string) => void;
+  onSaveUsd: (usd: number, note?: string) => void;
   onSaveRate: (rate: number | null) => void;
   onReset: () => void;
   onClose: () => void;
@@ -47,6 +52,7 @@ export function PriceEditor({
   const [draft, setDraft] = useState(String(price));
   const [usdDraft, setUsdDraft] = useState(usd !== null ? String(usd) : "");
   const [rateDraft, setRateDraft] = useState(rate ? String(rate.rate) : "");
+  const [note, setNote] = useState("");
   const amount = unit === "usd" ? 0 : parseMoney(draft, unit);
   const valid = priceInRange(amount);
   const hint = moneyHint(draft, unit, amount);
@@ -67,9 +73,9 @@ export function PriceEditor({
     if (mode === "usd" && dollars !== null) {
       // The rate is shared by every dollar item, so only a changed one is saved.
       if (typedRate !== null && typedRate !== rate?.rate) onSaveRate(typedRate);
-      onSaveUsd(dollars);
+      onSaveUsd(dollars, note.trim() || undefined);
     } else {
-      onSave(amount);
+      onSave(amount, note.trim() || undefined);
     }
     onClose();
   }
@@ -170,6 +176,18 @@ export function PriceEditor({
         </>
       )}
 
+      <label htmlFor={`${inputId}-note`} className="text-sm text-muted">
+        توضیح (اختیاری)
+      </label>
+      <input
+        id={`${inputId}-note`}
+        maxLength={MAX_PRICE_NOTE_LENGTH}
+        placeholder="مثلاً قیمت فروشگاه X"
+        className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-base text-ink outline-none focus:border-primary"
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+      />
+
       <div className="flex gap-2">
         <button
           type="submit"
@@ -197,6 +215,25 @@ export function PriceEditor({
         >
           برگشت به قیمت پیش‌فرض
         </button>
+      ) : null}
+      {history.length > 0 ? (
+        <div className="border-t border-line pt-3">
+          <p className="mb-1 text-sm font-bold">قیمت‌های قبلی</p>
+          <ul className="flex flex-col">
+            {history.slice(0, 5).map((entry) => (
+              <li key={entry.id} className="flex items-baseline justify-between gap-3 py-1 text-xs tabular-nums">
+                <span className="min-w-0 break-words text-muted">
+                  {formatDayLabel(entry.day)}
+                  {entry.note ? ` · ${entry.note}` : ""}
+                </span>
+                <span className="shrink-0 font-bold">
+                  {formatCompact(entry.price)}
+                  {entry.usd !== undefined ? ` · ${formatDecimal(entry.usd, 2)} دلار` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </form>
   );
