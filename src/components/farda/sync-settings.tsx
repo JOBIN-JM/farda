@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { MIN_PASSWORD_LENGTH, decryptText, encryptText } from "@/lib/farda/backup-crypto";
 import { formatNumber } from "@/lib/farda/format";
 import { usePlan } from "@/lib/farda/store";
@@ -27,11 +27,27 @@ function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-const REASON: Record<"format" | "limits" | "password", string> = {
+const REASON: Record<"format" | "limits" | "damaged" | "password", string> = {
   format: "این فایل پشتیبان فردا نیست.",
   limits: "این فایل خراب است یا از نسخهٔ دیگری ساخته شده.",
-  password: "رمز اشتباه است، یا فایل آسیب دیده.",
+  damaged: "فایل ناقص یا خراب است (مثلاً هنگام ارسال کامل نرسیده). دوباره بفرست و حجم دو طرف را مقایسه کن.",
+  password: "رمز اشتباه است، یا فایل تغییر کرده.",
 };
+
+/**
+ * The password box is a plain text box dotted over with CSS, not type="password": browsers offer to fill or invent
+ * a hidden random password for those, and keyboards change the first letter. Firefox ignores the dotting (letters show).
+ */
+function passwordProps(show: boolean) {
+  return {
+    type: "text",
+    autoComplete: "off",
+    autoCapitalize: "none",
+    autoCorrect: "off",
+    spellCheck: false,
+    style: show ? undefined : ({ WebkitTextSecurity: "disc" } as CSSProperties),
+  } as const;
+}
 
 /**
  * Backup and moving data between devices with an encrypted file. The file is sealed with a password on this
@@ -154,8 +170,7 @@ export function SyncSettings() {
         <input
           id="sync-pass"
           dir="ltr"
-          type={show ? "text" : "password"}
-          autoComplete="new-password"
+          {...passwordProps(show)}
           className={inputClass}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
@@ -166,8 +181,7 @@ export function SyncSettings() {
         <input
           id="sync-confirm"
           dir="ltr"
-          type={show ? "text" : "password"}
-          autoComplete="new-password"
+          {...passwordProps(show)}
           className={inputClass}
           value={confirm}
           onChange={(event) => setConfirm(event.target.value)}
@@ -189,6 +203,11 @@ export function SyncSettings() {
         >
           {busy ? "در حال رمزگذاری…" : "ساختن و ذخیرهٔ فایل"}
         </button>
+        {made ? (
+          <p className="text-xs text-muted" dir="ltr">
+            {made.name} · {formatNumber(Math.round(made.size / 1024))} KB
+          </p>
+        ) : null}
         {made ? (
           <div className="flex gap-2">
             <button type="button" onClick={() => download(made)} className={`${buttonClass} flex-1 border border-line bg-surface`}>
@@ -221,14 +240,18 @@ export function SyncSettings() {
             setPending(null);
           }}
         />
+        {picked ? (
+          <p className="text-xs text-muted" dir="ltr">
+            {picked.name} · {formatNumber(Math.round(picked.size / 1024))} KB
+          </p>
+        ) : null}
         <label htmlFor="sync-open-pass" className="text-xs text-muted">
           رمز فایل
         </label>
         <input
           id="sync-open-pass"
           dir="ltr"
-          type="password"
-          autoComplete="current-password"
+          {...passwordProps(show)}
           className={inputClass}
           value={openPassword}
           onChange={(event) => setOpenPassword(event.target.value)}

@@ -22,7 +22,15 @@ export type EncryptedFile = {
   data: string;
 };
 
-export type DecryptResult = { ok: true; text: string } | { ok: false; reason: "format" | "limits" | "password" };
+/** "damaged": the file is cut short or scrambled, so no password could open it. "password": the seal did not open. */
+export type DecryptResult = { ok: true; text: string } | { ok: false; reason: "format" | "limits" | "damaged" | "password" };
+
+const SALT_BYTES = 16;
+const IV_BYTES = 12;
+/** AES-GCM adds a 16-byte tag, so a sealed text is never shorter than that. */
+const TAG_BYTES = 16;
+/** A sealed file is far smaller than this; a bigger one is refused instead of read. */
+const MAX_FILE_CHARS = 16_000_000;
 
 export function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -52,8 +60,8 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
 
 /** The sealed file as text (JSON). `iterations` is only lowered in tests. */
 export async function encryptText(plain: string, password: string, iterations = KDF_ITERATIONS): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const key = await deriveKey(password, salt, iterations);
   const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: AAD }, key, new TextEncoder().encode(plain));
   const file: EncryptedFile = {
@@ -69,6 +77,7 @@ export async function encryptText(plain: string, password: string, iterations = 
 }
 
 export async function decryptText(fileText: string, password: string): Promise<DecryptResult> {
+  if (fileText.length > MAX_FILE_CHARS) return { ok: false, reason: "damaged" };
   let file: Partial<EncryptedFile>;
   try {
     file = JSON.parse(fileText);
@@ -81,16 +90,26 @@ export async function decryptText(fileText: string, password: string): Promise<D
   if (typeof iterations !== "number" || !Number.isInteger(iterations) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
     return { ok: false, reason: "limits" };
   }
+  // The parts must decode and have the sizes this app writes. Anything else is a damaged file, not a wrong password.
+  let saltBytes: Uint8Array;
+  let ivBytes: Uint8Array;
+  let dataBytes: Uint8Array;
   try {
-    const key = await deriveKey(password, fromBase64(salt), iterations);
-    const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: fromBase64(iv) as BufferSource, additionalData: AAD },
-      key,
-      fromBase64(data) as BufferSource,
-    );
+    saltBytes = fromBase64(salt);
+    ivBytes = fromBase64(iv);
+    dataBytes = fromBase64(data);
+  } catch {
+    return { ok: false, reason: "damaged" };
+  }
+  if (saltBytes.length !== SALT_BYTES || ivBytes.length !== IV_BYTES || dataBytes.length < TAG_BYTES) {
+    return { ok: false, reason: "damaged" };
+  }
+  try {
+    const key = await deriveKey(password, saltBytes, iterations);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: ivBytes as BufferSource, additionalData: AAD }, key, dataBytes as BufferSource);
     return { ok: true, text: new TextDecoder().decode(plain) };
   } catch {
-    // A wrong password and a damaged file look the same: the seal does not open.
+    // A wrong password and a changed file look the same here: the seal does not open.
     return { ok: false, reason: "password" };
   }
 }

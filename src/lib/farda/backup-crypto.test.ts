@@ -63,3 +63,19 @@ test("a sync document round-trips through text, and bad ones are refused", () =>
   assert.equal(readSyncDocument('{"format":"farda-sync","version":1,"data":[]}'), null);
   assert.equal(readSyncDocument("x".repeat(MAX_DOCUMENT_CHARS + 1)), null);
 });
+
+test("a cut or scrambled file is called damaged, not a wrong password", async () => {
+  const file = JSON.parse(await encryptText("secret list", "right password", FAST));
+  const damaged = async (patch: Record<string, unknown>) => decryptText(JSON.stringify({ ...file, ...patch }), "right password");
+  assert.deepEqual(await damaged({ data: file.data.slice(0, 8) }), { ok: false, reason: "damaged" });
+  assert.deepEqual(await damaged({ data: "***not base64***" }), { ok: false, reason: "damaged" });
+  assert.deepEqual(await damaged({ salt: file.salt.slice(0, 8) }), { ok: false, reason: "damaged" });
+  assert.deepEqual(await damaged({ iv: "" }), { ok: false, reason: "damaged" });
+  assert.deepEqual(await decryptText("x".repeat(16_000_001), "right password"), { ok: false, reason: "damaged" });
+});
+
+test("the intact file still opens, and a wrong password is still a wrong password", async () => {
+  const sealed = await encryptText("secret list", "right password", FAST);
+  assert.equal((await decryptText(sealed, "right password")).ok, true);
+  assert.deepEqual(await decryptText(sealed, "wrong password"), { ok: false, reason: "password" });
+});
