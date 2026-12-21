@@ -77,6 +77,7 @@ export function PurchaseForm({
   currentPrice,
   usdItemIds,
   today,
+  defaultDay,
   initial,
   onSave,
   onClose,
@@ -88,6 +89,8 @@ export function PurchaseForm({
   /** Items priced in dollars: a purchase never changes their price. */
   usdItemIds: ReadonlySet<string>;
   today: DayKey;
+  /** The day the form starts on when adding (default: today). */
+  defaultDay?: DayKey;
   /** Set to edit this purchase instead of adding new ones. */
   initial?: Purchase;
   onSave: (entries: PurchaseEntry[]) => void;
@@ -108,7 +111,7 @@ export function PurchaseForm({
     keepPrice: false,
   });
   const [pickerKey, setPickerKey] = useState<number | null>(null);
-  const [day, setDay] = useState<DayKey>(initial?.day ?? today);
+  const [day, setDay] = useState<DayKey>(initial?.day ?? defaultDay ?? today);
   const [note, setNote] = useState(initial?.note ?? "");
   const [rows, setRows] = useState<Row[]>(() =>
     initial
@@ -176,7 +179,7 @@ export function PurchaseForm({
         روز خرید
       </label>
       <select id={`${uid}-day`} className={selectClass} value={day} onChange={(event) => setDay(event.target.value)}>
-        {expenseDayChoices(today, initial?.day ?? today).map((choice) => (
+        {expenseDayChoices(today, initial?.day ?? defaultDay ?? today).map((choice) => (
           <option key={choice} value={choice}>
             {formatDayLabel(choice)}
           </option>

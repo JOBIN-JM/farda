@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
+import { THEME_BOOT_SCRIPT } from "@/lib/farda/theme";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "فردا";
@@ -17,7 +18,7 @@ export const Route = createRootRoute({
           "برنامه‌ریز مالی شخصی برای تورم: قیمت روز اقلام پرمصرف و مبلغی که هر ماه باید کنار بگذاری تا به قیمت روز خرید برسی.",
       },
       { name: "theme-color", content: "#f3eee6" },
-      { name: "color-scheme", content: "light" },
+      { name: "color-scheme", content: "light dark" },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
@@ -30,6 +31,8 @@ export const Route = createRootRoute({
     <html lang="fa" dir="rtl" className="antialiased" suppressHydrationWarning>
       <head>
         <HeadContent />
+        {/* Puts the saved theme on <html> before the first paint, so there is no flash of the light one. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
       <body>
         <PreviewHostBridge />

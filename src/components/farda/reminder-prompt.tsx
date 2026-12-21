@@ -1,10 +1,17 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { todayKey, type DayKey } from "@/lib/farda/calendar";
+import { Plus } from "lucide-react";
+import { monthDaysOfKey, monthKeyOf, todayKey, type DayKey } from "@/lib/farda/calendar";
+import { priceOf } from "@/lib/farda/catalog";
 import { formatDayLabel, formatToman } from "@/lib/farda/format";
 import { isTime, pendingDay, recentDays, snoozeAtTime, snoozeTomorrow } from "@/lib/farda/reminder";
-import { usePlan } from "@/lib/farda/store";
+import { purchasesOfDay, routineCheck } from "@/lib/farda/routine-check";
+import { toggleDay } from "@/lib/farda/schedule";
+import { useEffectiveOverrides, usePlan, useVisibleItems } from "@/lib/farda/store";
 import { useNow } from "@/lib/farda/use-now";
 import { ExpenseForm } from "./expense-form";
+import { PurchaseForm } from "./purchase-form";
+import { RoutineBuyList, RoutineUseList } from "./routine-check";
+import { SmsImport } from "./sms-import";
 
 const DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 const faTime = (time: string) => time.replace(/\d/g, (digit) => DIGITS[Number(digit)]);
@@ -85,8 +92,17 @@ export function PromptSheet({
   const addExpense = usePlan((s) => s.addExpense);
   const markReviewed = usePlan((s) => s.markReviewed);
   const snoozeReminder = usePlan((s) => s.snoozeReminder);
+  const items = useVisibleItems();
+  const schedules = usePlan((s) => s.schedules);
+  const setSchedule = usePlan((s) => s.setSchedule);
+  const purchases = usePlan((s) => s.purchases);
+  const addPurchase = usePlan((s) => s.addPurchase);
+  const usdPrices = usePlan((s) => s.usdPrices);
+  const overrides = useEffectiveOverrides();
+  const feedPrices = usePlan((s) => s.feed?.prices);
 
   const [day, setDay] = useState(initialDay);
+  const [buyingMore, setBuyingMore] = useState(false);
   const [later, setLater] = useState(false);
   const [custom, setCustom] = useState(reminder.time);
 
@@ -96,6 +112,14 @@ export function PromptSheet({
   }, [now, initialDay]);
   const dayExpenses = expenses.filter((expense) => expense.day === day);
   const total = dayExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+
+  // The repeat-schedule items of the chosen day: which were not used, and which were bought.
+  const monthDays = useMemo(() => monthDaysOfKey(monthKeyOf(day)), [day]);
+  const check = useMemo(() => routineCheck(items, schedules, monthDays, day), [items, schedules, monthDays, day]);
+  const boughtOnDay = useMemo(() => purchasesOfDay(purchases, day), [purchases, day]);
+  const usdItemIds = useMemo(() => new Set(Object.keys(usdPrices)), [usdPrices]);
+  const currentPrice = (item: (typeof items)[number]) => priceOf(item, overrides, feedPrices);
+  const hasEntries = dayExpenses.length > 0 || boughtOnDay.size > 0 || check.skipped.length > 0;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -112,7 +136,7 @@ export function PromptSheet({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-ink/40"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-scrim/40"
       onClick={(event) => {
         if (event.target === event.currentTarget) onDismiss();
       }}
@@ -155,7 +179,46 @@ export function PromptSheet({
 
         <div className="mt-3">
           <ExpenseForm autoFocus onAdd={(amount, note) => addExpense({ day, amount, note })} />
+          <SmsImport />
         </div>
+
+        <RoutineUseList
+          used={check.used}
+          skipped={check.skipped}
+          onToggle={(row) => setSchedule(row.item.id, toggleDay(row.schedule, day, monthDays))}
+        />
+
+        <RoutineBuyList
+          items={check.scheduled}
+          day={day}
+          bought={boughtOnDay}
+          currentPrice={currentPrice}
+          onBuy={(draft) => addPurchase(draft)}
+        />
+
+        {buyingMore ? (
+          <PurchaseForm
+            key={day}
+            items={items}
+            currentPrice={currentPrice}
+            usdItemIds={usdItemIds}
+            today={todayKey(now)}
+            defaultDay={day}
+            onSave={(entries) => {
+              for (const { draft, keepItemPrice } of entries) addPurchase(draft, { keepItemPrice });
+            }}
+            onClose={() => setBuyingMore(false)}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setBuyingMore(true)}
+            className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-surface text-sm font-bold text-primary"
+          >
+            <Plus className="size-4" strokeWidth={2.25} aria-hidden="true" />
+            جنس دیگری هم خریدی؟
+          </button>
+        )}
 
         <button
           type="button"
@@ -165,7 +228,7 @@ export function PromptSheet({
           }}
           className="mt-3 min-h-11 w-full rounded-xl border border-line bg-surface text-sm font-bold"
         >
-          {dayExpenses.length > 0 ? "همین‌ها بود" : "خرجی نداشتم"}
+          {hasEntries ? "همین‌ها بود" : "خرجی نداشتم"}
         </button>
 
         {later ? (

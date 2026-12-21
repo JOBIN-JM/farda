@@ -37,7 +37,7 @@ export function BasketPanel({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex bg-ink/40"
+      className="fixed inset-0 z-50 flex bg-scrim/40"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -84,7 +84,7 @@ export function BasketPanel({
                       <span className="mt-0.5 block text-xs text-muted tabular-nums">
                         {formatNumber(category.count)} جنس · {formatNumber(share)}٪ سبد
                       </span>
-                      <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-white/70">
+                      <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-surface/70">
                         <span className="block h-full rounded-full" style={{ width: `${share}%`, backgroundColor: colors.solid }} />
                       </span>
                     </span>

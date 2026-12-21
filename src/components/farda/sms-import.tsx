@@ -1,0 +1,291 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, MessageSquare } from "lucide-react";
+import { todayKey } from "@/lib/farda/calendar";
+import { formatDayLabel, formatNumber, formatToman } from "@/lib/farda/format";
+import {
+  SMS_LIMIT,
+  expenseDayOf,
+  readSms,
+  smsNote,
+  tomanOf,
+  type ParsedSms,
+  type SmsKind,
+  type SmsUnit,
+} from "@/lib/farda/sms";
+import { usePlan } from "@/lib/farda/store";
+
+type Choice = "expense" | "basket" | "ignore";
+
+const CHOICES: { id: Choice; label: string }[] = [
+  { id: "expense", label: "خرج روزانه" },
+  { id: "basket", label: "خرید سبد" },
+  { id: "ignore", label: "نادیده" },
+];
+const KIND_LABEL: Record<SmsKind, string> = { spend: "برداشت", deposit: "واریز", unknown: "نوع نامشخص" };
+const UNIT_LABEL: Record<SmsUnit, string> = { rial: "ریال", toman: "تومان" };
+
+/**
+ * Turns bank messages into daily expenses. The app cannot read the phone's messages, so the flow is:
+ * open the messages app, select and copy the bank messages there, come back (the app reads the clipboard by itself,
+ * or one tap on "paste" does it). Each message is then marked as a daily expense, a basket purchase
+ * (already planned, so not counted again) or ignored. Only the amount, day and a short note are kept.
+ */
+export function SmsImport() {
+  const addExpense = usePlan((s) => s.addExpense);
+  const seen = usePlan((s) => s.smsSeen);
+  const markSmsSeen = usePlan((s) => s.markSmsSeen);
+  const today = useMemo(() => todayKey(), []);
+
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<ParsedSms[]>([]);
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const [units, setUnits] = useState<Record<string, SmsUnit>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  const [needsPaste, setNeedsPaste] = useState(false);
+  const launched = useRef(false);
+  const lastRead = useRef("");
+  const seenSet = useMemo(() => new Set(seen), [seen]);
+
+  /** Add what was copied to the list, up to the limit, and say what happened. */
+  function take(raw: string) {
+    const reading = readSms(raw);
+    const known = new Set(messages.map((message) => message.key));
+    const added: ParsedSms[] = [];
+    let over = reading.extra;
+    for (const message of reading.messages) {
+      if (known.has(message.key)) continue;
+      if (messages.length + added.length < SMS_LIMIT) added.push(message);
+      else over += 1;
+    }
+    if (added.length > 0) {
+      setMessages((current) => [...current, ...added]);
+      setChoices((current) => ({
+        ...current,
+        ...Object.fromEntries(
+          added.map((message) => [message.key, message.kind === "spend" && !seenSet.has(message.key) ? "expense" : "ignore"]),
+        ),
+      }));
+    }
+    const parts: string[] = [];
+    if (added.length > 0) parts.push(`${formatNumber(added.length)} پیام خوانده شد.`);
+    else parts.push(reading.messages.length > 0 ? "این پیام‌ها قبلاً در همین فهرست بودند." : "پیام بانکی با مبلغ پیدا نشد.");
+    if (over > 0) parts.push(`در هر بار فقط ${formatNumber(SMS_LIMIT)} پیام؛ ${formatNumber(over)} پیام خوانده نشد. اول این‌ها را ثبت کن و بعد بقیه را بیاور.`);
+    if (reading.tooLong) parts.push("متن خیلی بلند بود و بریده شد.");
+    setNotice(parts.join(" "));
+    setNeedsPaste(false);
+  }
+
+  async function readClipboard(byUser: boolean) {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        if (byUser) setNotice("کلیپ‌بورد خالی است. اول پیام‌ها را در برنامهٔ پیامک کپی کن.");
+        return;
+      }
+      if (text === lastRead.current) {
+        if (byUser) setNotice("این متن را همین الان خوانده‌ام. پیام تازه‌ای کپی کن.");
+        return;
+      }
+      lastRead.current = text;
+      take(text);
+    } catch {
+      if (byUser) setNotice("مرورگر اجازهٔ خواندن کلیپ‌بورد را نداد. متن را در کادر پایین بچسبان.");
+      else setNeedsPaste(true);
+    }
+  }
+
+  // Coming back from the messages app: read what was copied there.
+  useEffect(() => {
+    if (!open) return;
+    const back = () => {
+      if (launched.current && document.visibilityState === "visible") void readClipboard(false);
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+    // `readClipboard` uses the latest list through `take` on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, messages]);
+
+  function save() {
+    let count = 0;
+    const handled: string[] = [];
+    for (const message of messages) {
+      const choice = choices[message.key] ?? "ignore";
+      if (choice === "ignore") continue;
+      handled.push(message.key);
+      if (choice === "basket") continue;
+      addExpense({
+        day: expenseDayOf(message, today).day,
+        amount: tomanOf(message, units[message.key] ?? "rial"),
+        note: smsNote(message),
+      });
+      count += 1;
+    }
+    markSmsSeen(handled);
+    setMessages([]);
+    setChoices({});
+    setUnits({});
+    setNeedsPaste(false);
+    setNotice(count > 0 ? `${formatNumber(count)} خرج ثبت شد.` : "چیزی ثبت نشد.");
+  }
+
+  const expenseCount = messages.filter((message) => (choices[message.key] ?? "ignore") === "expense").length;
+
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 text-start text-sm font-bold text-primary"
+      >
+        <span className="flex items-center gap-2">
+          <MessageSquare className="size-4" strokeWidth={2.25} aria-hidden="true" />
+          خرج را از پیامک بخوان
+        </span>
+        <ChevronDown className={`size-5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
+
+      {open ? (
+        <div className="mt-2 flex flex-col gap-3 rounded-xl bg-bg p-3">
+          <ol className="list-inside list-decimal text-xs leading-6 text-muted">
+            <li>«باز کردن پیامک‌ها» را بزن.</li>
+            <li>پیام‌های بانکی را انتخاب و کپی کن (حداکثر {formatNumber(SMS_LIMIT)} پیام).</li>
+            <li>به فردا برگرد؛ خودش می‌خواند.</li>
+          </ol>
+          <a
+            href="sms:"
+            onClick={() => {
+              launched.current = true;
+            }}
+            className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-sm font-bold text-on-primary"
+          >
+            باز کردن پیامک‌ها
+          </a>
+          <p className="text-xs leading-5 text-muted">
+            اگر برنامهٔ پیامک باز نشد، خودت آن را باز کن. اندروید چند پیام را با هم کپی می‌کند؛ روی آیفون یکی‌یکی کپی کن و
+            هر بار برگرد، پیام‌ها جمع می‌شوند.
+          </p>
+          <button
+            type="button"
+            onClick={() => void readClipboard(true)}
+            className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${needsPaste ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface"}`}
+          >
+            {needsPaste ? "برگشتی؟ این‌جا بزن تا بچسباند" : "چسباندن از کلیپ‌بورد"}
+          </button>
+
+          <label htmlFor="sms-text" className="text-xs text-muted">
+            یا متن پیام‌ها را اینجا بچسبان
+          </label>
+          <textarea
+            id="sms-text"
+            rows={3}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            className="w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary"
+          />
+          <button
+            type="button"
+            disabled={typed.trim() === ""}
+            onClick={() => {
+              take(typed);
+              setTyped("");
+            }}
+            className="min-h-11 rounded-xl border border-line bg-surface px-3 text-sm font-bold disabled:opacity-40"
+          >
+            خواندن این متن
+          </button>
+
+          {notice ? (
+            <p className="text-xs leading-5 text-muted" aria-live="polite">
+              {notice}
+            </p>
+          ) : null}
+
+          {messages.length > 0 ? (
+            <>
+              <h3 className="text-sm font-bold tabular-nums">
+                پیام‌ها ({formatNumber(messages.length)} از {formatNumber(SMS_LIMIT)})
+              </h3>
+              <ul className="flex flex-col gap-2">
+                {messages.map((message) => {
+                  const choice = choices[message.key] ?? "ignore";
+                  const unit = units[message.key] ?? "rial";
+                  const { day, assumed } = expenseDayOf(message, today);
+                  const duplicate = seenSet.has(message.key);
+                  return (
+                    <li key={message.key} className="rounded-xl bg-surface p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold tabular-nums">{formatToman(tomanOf(message, unit))}</p>
+                          <p className="text-xs text-muted tabular-nums">
+                            در پیام: {formatNumber(message.amount)} {message.unit ? UNIT_LABEL[message.unit] : `${UNIT_LABEL[unit]} (واحد در پیام نبود)`}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {formatDayLabel(day)}
+                            {assumed ? " (تاریخ پیام نبود یا از امروز جلوتر بود)" : ""}
+                            {message.time ? ` · ${message.time}` : ""}
+                            {message.bank ? ` · ${message.bank}` : ""}
+                            {message.method ? ` · ${message.method}` : ""}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-bg px-2 py-0.5 text-xs font-bold text-muted">{KIND_LABEL[message.kind]}</span>
+                      </div>
+                      {duplicate ? <p className="mt-1 text-xs text-primary">قبلاً وارد شده بود.</p> : null}
+                      {message.kind === "deposit" ? <p className="mt-1 text-xs text-muted">واریز است و خرج حساب نمی‌شود.</p> : null}
+                      {message.unit === null ? (
+                        <div role="group" aria-label="واحد مبلغ" className="mt-2 grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg p-1">
+                          {(["rial", "toman"] as const).map((option) => (
+                            <button
+                              key={option}
+                              type="button"
+                              aria-pressed={unit === option}
+                              onClick={() => setUnits((current) => ({ ...current, [message.key]: option }))}
+                              className={`min-h-10 rounded-lg text-sm font-bold ${unit === option ? "bg-primary text-on-primary" : "text-muted"}`}
+                            >
+                              {UNIT_LABEL[option]}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      <div role="group" aria-label="این پیام چیست؟" className="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-line bg-bg p-1">
+                        {CHOICES.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={choice === option.id}
+                            onClick={() => setChoices((current) => ({ ...current, [message.key]: option.id }))}
+                            className={`min-h-10 rounded-lg px-1 text-xs font-bold ${choice === option.id ? "bg-primary text-on-primary" : "text-muted"}`}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-xs leading-5 text-muted">
+                «خرید سبد» یعنی این پول جزو خریدهای برنامه‌ریزی‌شدهٔ سبد است و دوباره به‌عنوان خرج روزانه حساب نمی‌شود. اگر بیشتر از
+                برنامه خریدی، در سبد «ثبت خرید» را هم بزن.
+              </p>
+              <button
+                type="button"
+                onClick={save}
+                className="min-h-11 rounded-xl bg-primary px-3 text-sm font-bold text-on-primary"
+              >
+                {expenseCount > 0 ? `ثبت ${formatNumber(expenseCount)} خرج` : "تمام"}
+              </button>
+              <p className="text-xs leading-5 text-muted">متن پیام‌ها ذخیره نمی‌شود؛ فقط مبلغ و یک توضیح کوتاه می‌ماند.</p>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

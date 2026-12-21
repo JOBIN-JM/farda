@@ -5,6 +5,7 @@ import { useTodayRoutine } from "@/lib/farda/use-today-routine";
 import { useTodayBudget } from "@/lib/farda/use-today-budget";
 import { BudgetNotes } from "./day-budget-card";
 import { ExpenseForm } from "./expense-form";
+import { SmsImport } from "./sms-import";
 import { Card } from "./ui";
 
 /** Home-screen card: what is left to spend today, with a quick way to log spending. */
@@ -77,6 +78,7 @@ export function TodayCard({ today, onOpenCalendar }: { today: DayKey; onOpenCale
 
       <div className="mt-4 border-t border-line pt-4">
         <ExpenseForm onAdd={(amount, note) => addExpense({ day: today, amount, note })} />
+        <SmsImport />
         <button type="button" className="mt-2 min-h-11 text-sm font-bold text-primary" onClick={onOpenCalendar}>
           ثبت برای روز دیگر یا دیدن خرج‌ها
         </button>

@@ -4,12 +4,20 @@ import type { CatalogItem, CategoryId } from "@/lib/farda/catalog";
 import { activeGroup, groupItems } from "@/lib/farda/category-groups";
 import { formatNumber } from "@/lib/farda/format";
 
-/** One colour per category: `solid` for the section header, `soft` for tints. None of them is the danger red. */
-export const CATEGORY_COLORS: Record<CategoryId, { solid: string; soft: string }> = {
-  dairy: { solid: "#2f6f9f", soft: "#e3eef6" },
-  protein: { solid: "#9a5a14", soft: "#f6ead9" },
-  staple: { solid: "#5b7f2b", soft: "#e8f0da" },
-  service: { solid: "#6a5a9a", soft: "#ece8f5" },
+/**
+ * One colour per category: `solid` for the section header, `soft` for tints, `on` for text on `solid`.
+ * The values are CSS variables from `src/styles.css`, so every theme has its own. None is the danger red.
+ */
+const categoryColors = (name: string) => ({
+  solid: `var(--cat-${name}-solid)`,
+  soft: `var(--cat-${name}-soft)`,
+  on: "var(--cat-on)",
+});
+export const CATEGORY_COLORS: Record<CategoryId, { solid: string; soft: string; on: string }> = {
+  dairy: categoryColors("dairy"),
+  protein: categoryColors("protein"),
+  staple: categoryColors("staple"),
+  service: categoryColors("service"),
 };
 
 const prefersReducedMotion = () =>
@@ -79,8 +87,8 @@ export function ItemPicker({
             }}
           >
             <h4
-              className="sticky top-0 z-10 flex items-center justify-between gap-2 px-3 py-2 text-sm font-bold text-white"
-              style={{ backgroundColor: CATEGORY_COLORS[group.id].solid }}
+              className="sticky top-0 z-10 flex items-center justify-between gap-2 px-3 py-2 text-sm font-bold"
+              style={{ backgroundColor: CATEGORY_COLORS[group.id].solid, color: CATEGORY_COLORS[group.id].on }}
             >
               <span>{group.label}</span>
               <span className="text-xs font-normal opacity-85 tabular-nums">{formatNumber(group.items.length)}</span>

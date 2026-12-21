@@ -50,6 +50,8 @@ import { priceAfterPurchase } from "./purchase-price.ts";
 import { cleanStockCount, cleanStockCounts, flowsFor, tracksStock, type StockCount } from "./stock.ts";
 import { forecastMonth, type MonthForecast } from "./forecast.ts";
 import { addOneOffsToMonthly, buildOneOff, cleanOneOffs, type OneOffUse } from "./one-off.ts";
+import { cleanSmsSeen } from "./sms.ts";
+import type { SyncData } from "./sync-data.ts";
 import { addPriceLogEntry, cleanPriceLog, cleanPriceLogEntry, type PriceLogEntry } from "./price-log.ts";
 
 export type Goal = {
@@ -94,6 +96,8 @@ type Persisted = {
   stockCounts: Record<string, StockCount>;
   /** Things used on one day outside any repeat schedule. They add to that month's need for the item. */
   oneOffs: OneOffUse[];
+  /** Short keys (day, time, amount) of bank messages already imported or marked as basket, so they are not asked twice. */
+  smsSeen: string[];
   reminder: ReminderSettings;
   /** Days the user confirmed (logged everything, or had nothing to log). */
   reviewedDays: DayKey[];
@@ -189,6 +193,7 @@ function freshPersisted(): Persisted {
     priceLog: [],
     stockCounts: {},
     oneOffs: [],
+    smsSeen: [],
     reminder: DEFAULT_REMINDER,
     reviewedDays: [],
     trackingSince: null,
@@ -244,6 +249,10 @@ type Plan = Persisted & {
   /** Log something used on one day that is not in the item's schedule (consumption unit). Returns its id, or null. */
   addOneOff: (input: { itemId: string; day: DayKey; qty: number }) => string | null;
   removeOneOff: (id: string) => void;
+  /** Replace the synced data with `data` (already merged). It is cleaned first; the price feed and reminder stay as they are. */
+  applySyncData: (data: SyncData) => void;
+  /** Remember bank messages that were dealt with. Only their short keys are kept, never the text. */
+  markSmsSeen: (keys: string[]) => void;
   /** Say how much of an item is at home right now (stock units; 0 = none left). Services are refused. */
   setStock: (id: string, base: number) => void;
   /** Adopt a downloaded feed if it is newer than the one we have. */
@@ -274,6 +283,98 @@ const memoryStorage = {
   setItem: () => {},
   removeItem: () => {},
 };
+
+/**
+ * Saved data as the app uses it: every part checked and cleaned, anything missing taken from `current`.
+ * Used when the app loads and when data from another device is applied, so both go through the same filters.
+ */
+function cleanSaved<T extends Persisted>(saved: Partial<Persisted>, current: T): T {
+  const goals = (saved.goals ?? current.goals).map((goal) => ({
+    ...defaultGoal(),
+    ...goal,
+    months: snapMonths(goal.months ?? 12),
+    depositAnnual: goal.depositAnnual ?? 0,
+    saved: goal.saved ?? 0,
+    checkInKey: goal.checkInKey ?? null,
+  }));
+  const activeGoalId = goals.some((goal) => goal.id === saved.activeGoalId)
+    ? (saved.activeGoalId as string)
+    : (goals[0]?.id ?? "");
+  const customItems = cleanCustomItems(saved.customItems);
+  const itemEdits = cleanItemEdits(saved.itemEdits);
+  const items = resolveItems(customItems, itemEdits);
+  return {
+    ...current,
+    budget: typeof saved.budget === "number" ? saved.budget : current.budget,
+    qty: saved.qty ?? current.qty,
+    customItems,
+    itemEdits,
+    hiddenItems: cleanHiddenItems(saved.hiddenItems),
+    // These see every item, hidden or not, so a hidden item keeps its schedule and price.
+    schedules: sanitizeSchedules(saved.schedules, items),
+    priceOverrides: cleanPriceMap(saved.priceOverrides, items),
+    usdPrices: cleanUsdPrices(saved.usdPrices, items),
+    usdRateManual: cleanUsdRate(saved.usdRateManual),
+    feed: restoreFeed(saved.feed),
+    history: sanitizeHistory(saved.history),
+    expenses: cleanExpenses(saved.expenses),
+    purchases: cleanPurchases(saved.purchases),
+    priceLog: cleanPriceLog(saved.priceLog),
+    // Like schedules and prices, counts are kept for hidden items too.
+    stockCounts: cleanStockCounts(saved.stockCounts, items),
+    oneOffs: cleanOneOffs(saved.oneOffs),
+    smsSeen: cleanSmsSeen(saved.smsSeen),
+    reminder: cleanReminder(saved.reminder),
+    reviewedDays: cleanDayList(saved.reviewedDays),
+    trackingSince: isDayKey(saved.trackingSince) ? saved.trackingSince : null,
+    householdInflation:
+      typeof saved.householdInflation === "number" ? saved.householdInflation : current.householdInflation,
+    goals,
+    activeGoalId,
+  };
+}
+
+/**
+ * Data that came from outside (another device's file) is held to more than saved data is: the parts the load-time
+ * cleaning lets through unchecked are checked here, and anything that is not what it should be is left as it is now.
+ */
+function cleanIncoming(data: unknown, current: Persisted): Partial<Persisted> {
+  const source = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  const finite = (n: unknown, min: number, max: number): n is number =>
+    typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
+
+  const qty: Record<string, number> = {};
+  if (source.qty && typeof source.qty === "object" && !Array.isArray(source.qty)) {
+    for (const [id, value] of Object.entries(source.qty)) {
+      if (id !== "__proto__" && finite(value, 0, 100_000)) qty[id] = value;
+    }
+  }
+  const goals = Array.isArray(source.goals)
+    ? source.goals.filter((goal): goal is Goal => {
+        const g = goal as Partial<Goal> | null;
+        return (
+          !!g &&
+          typeof g === "object" &&
+          typeof g.id === "string" &&
+          g.id.length > 0 &&
+          g.id.length <= 64 &&
+          typeof g.name === "string" &&
+          finite(g.price, 0, 1e13) &&
+          finite(g.annualInflation, 0, 1000)
+        );
+      })
+    : current.goals;
+  return {
+    ...(source as Partial<Persisted>),
+    qty,
+    goals,
+    budget: finite(source.budget, 0, 1e13) ? source.budget : current.budget,
+    householdInflation: finite(source.householdInflation, 0, 1000) ? source.householdInflation : current.householdInflation,
+    // Never from outside: the downloaded price feed and this phone's reminder settings.
+    feed: current.feed,
+    reminder: current.reminder,
+  };
+}
 
 export const usePlan = create<Plan>()(
   persist(
@@ -380,6 +481,13 @@ export const usePlan = create<Plan>()(
         if (!use) return null;
         set({ oneOffs: cleanOneOffs([...state.oneOffs, use]) });
         return use.id;
+      },
+      applySyncData: (data) => {
+        const current = get();
+        set(cleanSaved(cleanIncoming(data, current), current));
+      },
+      markSmsSeen: (keys) => {
+        if (keys.length > 0) set({ smsSeen: cleanSmsSeen([...get().smsSeen, ...keys]) });
       },
       removeOneOff: (id) => {
         if (get().oneOffs.some((use) => use.id === id)) set({ oneOffs: get().oneOffs.filter((use) => use.id !== id) });
@@ -671,6 +779,7 @@ export const usePlan = create<Plan>()(
         priceLog: state.priceLog,
         stockCounts: state.stockCounts,
         oneOffs: state.oneOffs,
+        smsSeen: state.smsSeen,
         reminder: state.reminder,
         reviewedDays: state.reviewedDays,
         trackingSince: state.trackingSince,
@@ -680,49 +789,7 @@ export const usePlan = create<Plan>()(
       }),
       merge: (persisted, current) => {
         if (!persisted || typeof persisted !== "object") return current;
-        const saved = persisted as Partial<Persisted>;
-        const goals = (saved.goals ?? current.goals).map((goal) => ({
-          ...defaultGoal(),
-          ...goal,
-          months: snapMonths(goal.months ?? 12),
-          depositAnnual: goal.depositAnnual ?? 0,
-          saved: goal.saved ?? 0,
-          checkInKey: goal.checkInKey ?? null,
-        }));
-        const activeGoalId = goals.some((goal) => goal.id === saved.activeGoalId)
-          ? (saved.activeGoalId as string)
-          : (goals[0]?.id ?? "");
-        const customItems = cleanCustomItems(saved.customItems);
-        const itemEdits = cleanItemEdits(saved.itemEdits);
-        const items = resolveItems(customItems, itemEdits);
-        return {
-          ...current,
-          budget: typeof saved.budget === "number" ? saved.budget : current.budget,
-          qty: saved.qty ?? current.qty,
-          customItems,
-          itemEdits,
-          hiddenItems: cleanHiddenItems(saved.hiddenItems),
-          // These see every item, hidden or not, so a hidden item keeps its schedule and price.
-          schedules: sanitizeSchedules(saved.schedules, items),
-          priceOverrides: cleanPriceMap(saved.priceOverrides, items),
-          usdPrices: cleanUsdPrices(saved.usdPrices, items),
-          usdRateManual: cleanUsdRate(saved.usdRateManual),
-          feed: restoreFeed(saved.feed),
-          history: sanitizeHistory(saved.history),
-          expenses: cleanExpenses(saved.expenses),
-          purchases: cleanPurchases(saved.purchases),
-          priceLog: cleanPriceLog(saved.priceLog),
-          // Like schedules and prices, counts are kept for hidden items too.
-          stockCounts: cleanStockCounts(saved.stockCounts, items),
-          oneOffs: cleanOneOffs(saved.oneOffs),
-          reminder: cleanReminder(saved.reminder),
-          reviewedDays: cleanDayList(saved.reviewedDays),
-          trackingSince: isDayKey(saved.trackingSince) ? saved.trackingSince : null,
-          householdInflation:
-            typeof saved.householdInflation === "number" ? saved.householdInflation : current.householdInflation,
-          goals,
-          activeGoalId,
-        };
+        return cleanSaved(persisted as Partial<Persisted>, current);
       },
     },
   ),

@@ -4,6 +4,8 @@ import { todayKey } from "@/lib/farda/calendar";
 import { persianMonthKey } from "@/lib/farda/format";
 import { swipeTarget } from "@/lib/farda/swipe";
 import { usePlan, usePriceDate } from "@/lib/farda/store";
+import { installSyncTracker } from "@/lib/farda/sync-meta";
+import { installThemeListener } from "@/lib/farda/theme-dom";
 import { usePriceFeed } from "@/lib/farda/use-price-feed";
 import { BasketView } from "./basket-view";
 import { CalendarView } from "./calendar-view";
@@ -46,6 +48,12 @@ export function AppShell() {
 
   usePriceFeed(hydrated);
 
+  // Colour the browser bar for the theme and follow the phone while the choice is "system".
+  useEffect(() => installThemeListener(), []);
+
+  // Note when the user changes something that is synced, so that on a clash the device changed later wins.
+  useEffect(() => (hydrated ? installSyncTracker() : undefined), [hydrated]);
+
   // The reminder only asks about days from the first one the app was used.
   useEffect(() => {
     if (hydrated && trackingSince === null) startTracking(todayKey());
@@ -73,7 +81,8 @@ export function AppShell() {
     swipeStart.current = null;
     if (!start) return;
     const index = TABS.findIndex((item) => item.id === tab);
-    const target = swipeTarget(index, TABS.length, event.clientX - start.x, event.clientY - start.y);
+    // The finger's horizontal move is turned around so the bar follows the finger: swiping left goes to the tab on the left.
+    const target = swipeTarget(index, TABS.length, start.x - event.clientX, event.clientY - start.y);
     if (target === null) return;
     swiped.current = true;
     setTab(TABS[target].id);

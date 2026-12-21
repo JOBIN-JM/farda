@@ -5,6 +5,8 @@ import { useMonthPool, usePlan } from "@/lib/farda/store";
 import type { DayKey } from "@/lib/farda/calendar";
 import { todayKey } from "@/lib/farda/calendar";
 import { ReminderSettings } from "./reminder-settings";
+import { SyncSettings } from "./sync-settings";
+import { ThemeSettings } from "./theme-settings";
 import { TodayCard } from "./today-card";
 import { Card, MoneyField } from "./ui";
 
@@ -159,6 +161,8 @@ export function HomeView({ onOpenGoal, onOpenCalendar }: { onOpenGoal: () => voi
       </Card>
 
       <ReminderSettings />
+      <ThemeSettings />
+      <SyncSettings />
     </div>
   );
 }
