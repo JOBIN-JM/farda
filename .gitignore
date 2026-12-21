@@ -9,3 +9,6 @@ data/price-sources.backup.json
 farda-*.patch
 # خرید شخصی؛ ریپو عمومی است
 data/receipts-log.csv
+
+# static build output
+/dist
