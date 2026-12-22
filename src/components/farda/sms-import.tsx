@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { readInboxRows, smsInboxAvailable } from "@/lib/farda/native-sms";
+import { readInbox } from "@/lib/farda/sms-inbox";
 import { ChevronDown, MessageSquare } from "lucide-react";
 import { todayKey } from "@/lib/farda/calendar";
 import { formatDayLabel, formatNumber, formatToman } from "@/lib/farda/format";
@@ -22,6 +24,9 @@ const CHOICES: { id: Choice; label: string }[] = [
   { id: "ignore", label: "نادیده" },
 ];
 const WAITING_KEY = "farda-sms-waiting";
+/** Inbox rows looked at, and bank messages shown at once, in the Android app. */
+const INBOX_ROWS = 60;
+const INBOX_LIMIT = 20;
 const KIND_LABEL: Record<SmsKind, string> = { spend: "برداشت", deposit: "واریز", unknown: "نوع نامشخص" };
 const UNIT_LABEL: Record<SmsUnit, string> = { rial: "ریال", toman: "تومان" };
 
@@ -46,6 +51,9 @@ export function SmsImport() {
   const [needsPaste, setNeedsPaste] = useState(false);
   const launched = useRef(false);
   const lastRead = useRef("");
+  // Read after mount so the server and the first client render match.
+  const [native, setNative] = useState(false);
+  useEffect(() => setNative(smsInboxAvailable()), []);
 
   // The phone may drop the page from memory while the messages app is open. A flag kept for this tab brings the
   // panel back open with the paste button lit, instead of a closed card that looks as if nothing happened.
@@ -81,15 +89,16 @@ export function SmsImport() {
   }
   const seenSet = useMemo(() => new Set(seen), [seen]);
 
-  /** Add what was copied to the list, up to the limit, and say what happened. */
-  function take(raw: string) {
-    const reading = readSms(raw);
+  /** Add messages to the list, up to `max`, and say what happened. */
+  function takeParsed(found: ParsedSms[], options: { extra?: number; tooLong?: boolean; max?: number; fresh?: boolean } = {}) {
+    const max = options.max ?? SMS_LIMIT;
     const known = new Set(messages.map((message) => message.key));
     const added: ParsedSms[] = [];
-    let over = reading.extra;
-    for (const message of reading.messages) {
+    let over = options.extra ?? 0;
+    for (const message of found) {
       if (known.has(message.key)) continue;
-      if (messages.length + added.length < SMS_LIMIT) added.push(message);
+      if (options.fresh && seenSet.has(message.key)) continue;
+      if (messages.length + added.length < max) added.push(message);
       else over += 1;
     }
     if (added.length > 0) {
@@ -103,12 +112,34 @@ export function SmsImport() {
     }
     const parts: string[] = [];
     if (added.length > 0) parts.push(`${formatNumber(added.length)} پیام خوانده شد.`);
-    else parts.push(reading.messages.length > 0 ? "این پیام‌ها قبلاً در همین فهرست بودند." : "پیام بانکی با مبلغ پیدا نشد.");
-    if (over > 0) parts.push(`در هر بار فقط ${formatNumber(SMS_LIMIT)} پیام؛ ${formatNumber(over)} پیام خوانده نشد. اول این‌ها را ثبت کن و بعد بقیه را بیاور.`);
-    if (reading.tooLong) parts.push("متن خیلی بلند بود و بریده شد.");
+    else parts.push(found.length > 0 ? "پیام تازه‌ای نیست؛ همه قبلاً ثبت یا در همین فهرست بودند." : "پیام بانکی با مبلغ پیدا نشد.");
+    if (over > 0) parts.push(`در هر بار فقط ${formatNumber(max)} پیام؛ ${formatNumber(over)} پیام خوانده نشد. اول این‌ها را ثبت کن و بعد دوباره بخوان.`);
+    if (options.tooLong) parts.push("متن خیلی بلند بود و بریده شد.");
     setNotice(parts.join(" "));
     setNeedsPaste(false);
     stopWaiting();
+  }
+
+  /** Add what was copied to the list, up to the limit, and say what happened. */
+  function take(raw: string) {
+    const reading = readSms(raw);
+    takeParsed(reading.messages, { extra: reading.extra, tooLong: reading.tooLong });
+  }
+
+  /** Android app only: reads the newest messages of the inbox and picks the bank's by itself. */
+  async function readFromInbox() {
+    setNotice("در حال خواندن پیامک‌ها…");
+    const result = await readInboxRows(INBOX_ROWS);
+    if (!result.ok) {
+      setNotice(
+        result.reason === "denied"
+          ? "اجازهٔ خواندن پیامک داده نشد. در تنظیمات گوشی، اجازه‌های برنامهٔ فردا، «پیامک» را روشن کن."
+          : "خواندن پیامک‌ها شکست خورد. دوباره امتحان کن.",
+      );
+      return;
+    }
+    const reading = readInbox(result.rows);
+    takeParsed(reading.messages, { max: INBOX_LIMIT, fresh: true });
   }
 
   async function readClipboard(byUser: boolean) {
@@ -188,6 +219,23 @@ export function SmsImport() {
 
       {open ? (
         <div className="mt-2 flex flex-col gap-3 rounded-xl bg-bg p-3">
+          {native ? (
+            <>
+          <p className="text-xs leading-5 text-muted">
+            فردا آخرین پیامک‌های گوشی را می‌خواند و خودش پیام‌های بانکی را (از روی فرستنده و متن) جدا می‌کند. فقط مبلغ، روز و
+            یک توضیح کوتاه نگه داشته می‌شود؛ متن پیامک جایی ذخیره یا فرستاده نمی‌شود.
+          </p>
+          <button
+            type="button"
+            onClick={() => void readFromInbox()}
+            className="min-h-11 rounded-xl bg-primary px-3 text-sm font-bold text-on-primary"
+          >
+            خواندن آخرین پیامک‌های بانکی
+          </button>
+
+            </>
+          ) : (
+            <>
           <ol className="list-inside list-decimal text-xs leading-6 text-muted">
             <li>برنامهٔ پیامک گوشی را خودت باز کن (از صفحهٔ اصلی)، گفتگوی بانک را باز کن.</li>
             <li>پیام‌های بانکی را نگه دار، انتخاب و کپی کن (حداکثر {formatNumber(SMS_LIMIT)} پیام).</li>
@@ -202,7 +250,7 @@ export function SmsImport() {
           </button>
           <p className="text-xs leading-5 text-muted">
             مرورگر اجازهٔ باز کردن صندوق پیامک را نمی‌دهد (فقط صفحهٔ «پیام تازه» باز می‌شود، و پیام‌های بانک آنجا نیست). اندروید چند پیام را با هم کپی می‌کند؛ روی آیفون یکی‌یکی کپی کن و
-            هر بار برگرد، پیام‌ها جمع می‌شوند. پیامک‌ها را مستقیم خواندن فقط در نسخهٔ اندروید (APK) ممکن است، نه در مرورگر.
+            هر بار برگرد، پیام‌ها جمع می‌شوند. خواندن مستقیم پیامک‌ها فقط در نسخهٔ اندروید (APK) فردا ممکن است.
           </p>
           <button
             type="button"
@@ -234,6 +282,9 @@ export function SmsImport() {
             خواندن این متن
           </button>
 
+            </>
+          )}
+
           {notice ? (
             <p className="text-xs leading-5 text-muted" aria-live="polite">
               {notice}
@@ -243,7 +294,7 @@ export function SmsImport() {
           {messages.length > 0 ? (
             <>
               <h3 className="text-sm font-bold tabular-nums">
-                پیام‌ها ({formatNumber(messages.length)} از {formatNumber(SMS_LIMIT)})
+                پیام‌ها ({formatNumber(messages.length)} از {formatNumber(native ? INBOX_LIMIT : SMS_LIMIT)})
               </h3>
               <ul className="flex flex-col gap-2">
                 {messages.map((message) => {

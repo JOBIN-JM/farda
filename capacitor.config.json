@@ -1,0 +1,8 @@
+{
+  "appId": "app.farda.planner",
+  "appName": "فردا",
+  "webDir": "dist/client",
+  "android": {
+    "allowMixedContent": false
+  }
+}

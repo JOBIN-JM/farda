@@ -1,0 +1,54 @@
+# Builds the Android app (a debug APK you install by hand) and keeps it as a download on the run page.
+# Run it from the Actions tab (Run workflow); it also runs on every push to app-features.
+name: Build Android APK
+
+on:
+  push:
+    branches: [app-features]
+  workflow_dispatch:
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test the app logic
+        run: node --experimental-strip-types --test src/lib/farda/*.test.ts
+
+      - name: Build the web files
+        run: npm run build:static
+
+      - name: Copy them into the Android project
+        run: npx cap sync android
+
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farda-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
