@@ -21,6 +21,7 @@ const CHOICES: { id: Choice; label: string }[] = [
   { id: "basket", label: "خرید سبد" },
   { id: "ignore", label: "نادیده" },
 ];
+const WAITING_KEY = "farda-sms-waiting";
 const KIND_LABEL: Record<SmsKind, string> = { spend: "برداشت", deposit: "واریز", unknown: "نوع نامشخص" };
 const UNIT_LABEL: Record<SmsUnit, string> = { rial: "ریال", toman: "تومان" };
 
@@ -45,6 +46,39 @@ export function SmsImport() {
   const [needsPaste, setNeedsPaste] = useState(false);
   const launched = useRef(false);
   const lastRead = useRef("");
+
+  // The phone may drop the page from memory while the messages app is open. A flag kept for this tab brings the
+  // panel back open with the paste button lit, instead of a closed card that looks as if nothing happened.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(WAITING_KEY) === "1") {
+        launched.current = true;
+        setOpen(true);
+        setNeedsPaste(true);
+      }
+    } catch {
+      // storage can be blocked; the flow still works with a tap on "paste"
+    }
+  }, []);
+
+  function startWaiting() {
+    launched.current = true;
+    setNeedsPaste(true);
+    try {
+      sessionStorage.setItem(WAITING_KEY, "1");
+    } catch {
+      // see above
+    }
+  }
+
+  function stopWaiting() {
+    launched.current = false;
+    try {
+      sessionStorage.removeItem(WAITING_KEY);
+    } catch {
+      // see above
+    }
+  }
   const seenSet = useMemo(() => new Set(seen), [seen]);
 
   /** Add what was copied to the list, up to the limit, and say what happened. */
@@ -74,6 +108,7 @@ export function SmsImport() {
     if (reading.tooLong) parts.push("متن خیلی بلند بود و بریده شد.");
     setNotice(parts.join(" "));
     setNeedsPaste(false);
+    stopWaiting();
   }
 
   async function readClipboard(byUser: boolean) {
@@ -154,21 +189,19 @@ export function SmsImport() {
       {open ? (
         <div className="mt-2 flex flex-col gap-3 rounded-xl bg-bg p-3">
           <ol className="list-inside list-decimal text-xs leading-6 text-muted">
-            <li>«باز کردن پیامک‌ها» را بزن. فهرست گفتگوها باز می‌شود؛ گفتگوی بانک را باز کن.</li>
+            <li>برنامهٔ پیامک گوشی را خودت باز کن (از صفحهٔ اصلی)، گفتگوی بانک را باز کن.</li>
             <li>پیام‌های بانکی را نگه دار، انتخاب و کپی کن (حداکثر {formatNumber(SMS_LIMIT)} پیام).</li>
             <li>به فردا برگرد و «چسباندن از کلیپ‌بورد» را بزن. اگر مرورگر پرسید، اجازه بده. گاهی خودش هم می‌خواند.</li>
           </ol>
-          <a
-            href="sms:"
-            onClick={() => {
-              launched.current = true;
-            }}
-            className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-sm font-bold text-on-primary"
+          <button
+            type="button"
+            onClick={startWaiting}
+            className="flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface px-3 text-sm font-bold"
           >
-            باز کردن پیامک‌ها
-          </a>
+            الان می‌روم پیامک‌ها را کپی کنم
+          </button>
           <p className="text-xs leading-5 text-muted">
-            اگر برنامهٔ پیامک باز نشد، خودت آن را باز کن. اندروید چند پیام را با هم کپی می‌کند؛ روی آیفون یکی‌یکی کپی کن و
+            مرورگر اجازهٔ باز کردن صندوق پیامک را نمی‌دهد (فقط صفحهٔ «پیام تازه» باز می‌شود، و پیام‌های بانک آنجا نیست). اندروید چند پیام را با هم کپی می‌کند؛ روی آیفون یکی‌یکی کپی کن و
             هر بار برگرد، پیام‌ها جمع می‌شوند. پیامک‌ها را مستقیم خواندن فقط در نسخهٔ اندروید (APK) ممکن است، نه در مرورگر.
           </p>
           <button
