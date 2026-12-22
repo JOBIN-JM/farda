@@ -26,8 +26,8 @@ const UNIT_LABEL: Record<SmsUnit, string> = { rial: "ریال", toman: "توما
 
 /**
  * Turns bank messages into daily expenses. The app cannot read the phone's messages, so the flow is:
- * open the messages app, select and copy the bank messages there, come back (the app reads the clipboard by itself,
- * or one tap on "paste" does it). Each message is then marked as a daily expense, a basket purchase
+ * open the messages app, open the bank's chat there, select and copy its messages, come back and tap "paste"
+ * (a web page may read the clipboard only after a tap or a permission, so the app tries by itself but cannot promise it). Each message is then marked as a daily expense, a basket purchase
  * (already planned, so not counted again) or ignored. Only the amount, day and a short note are kept.
  */
 export function SmsImport() {
@@ -154,9 +154,9 @@ export function SmsImport() {
       {open ? (
         <div className="mt-2 flex flex-col gap-3 rounded-xl bg-bg p-3">
           <ol className="list-inside list-decimal text-xs leading-6 text-muted">
-            <li>«باز کردن پیامک‌ها» را بزن.</li>
-            <li>پیام‌های بانکی را انتخاب و کپی کن (حداکثر {formatNumber(SMS_LIMIT)} پیام).</li>
-            <li>به فردا برگرد؛ خودش می‌خواند.</li>
+            <li>«باز کردن پیامک‌ها» را بزن. فهرست گفتگوها باز می‌شود؛ گفتگوی بانک را باز کن.</li>
+            <li>پیام‌های بانکی را نگه دار، انتخاب و کپی کن (حداکثر {formatNumber(SMS_LIMIT)} پیام).</li>
+            <li>به فردا برگرد و «چسباندن از کلیپ‌بورد» را بزن. اگر مرورگر پرسید، اجازه بده. گاهی خودش هم می‌خواند.</li>
           </ol>
           <a
             href="sms:"
@@ -169,12 +169,12 @@ export function SmsImport() {
           </a>
           <p className="text-xs leading-5 text-muted">
             اگر برنامهٔ پیامک باز نشد، خودت آن را باز کن. اندروید چند پیام را با هم کپی می‌کند؛ روی آیفون یکی‌یکی کپی کن و
-            هر بار برگرد، پیام‌ها جمع می‌شوند.
+            هر بار برگرد، پیام‌ها جمع می‌شوند. پیامک‌ها را مستقیم خواندن فقط در نسخهٔ اندروید (APK) ممکن است، نه در مرورگر.
           </p>
           <button
             type="button"
             onClick={() => void readClipboard(true)}
-            className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${needsPaste ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface"}`}
+            className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${needsPaste ? "border-primary bg-primary text-on-primary" : "border-primary bg-primary-soft text-primary"}`}
           >
             {needsPaste ? "برگشتی؟ این‌جا بزن تا بچسباند" : "چسباندن از کلیپ‌بورد"}
           </button>

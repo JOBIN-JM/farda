@@ -12,7 +12,15 @@ const inputClass =
   "min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-base text-ink outline-none focus:border-primary";
 const buttonClass = "min-h-11 rounded-xl px-4 text-sm font-bold disabled:opacity-40";
 
-type Pending = { merged: SyncData; remote: SyncData; local: SyncData; lines: ChangeLine[] };
+type Mode = "merge" | "replace";
+type Pending = {
+  merged: SyncData;
+  remote: SyncData;
+  local: SyncData;
+  mergeLines: ChangeLine[];
+  replaceLines: ChangeLine[];
+  mode: Mode;
+};
 
 const fileName = () => `farda-${new Date().toISOString().slice(0, 10)}.farda`;
 
@@ -113,7 +121,16 @@ export function SyncSettings() {
       const meta = readSyncMeta();
       const local = pickSyncData(usePlan.getState());
       const merged = mergeSyncData(meta.base, local, doc.data, meta.modifiedAt > doc.modifiedAt);
-      setPending({ merged, remote: doc.data, local, lines: summarizeChanges(local, merged) });
+      setPending({
+        merged,
+        remote: doc.data,
+        local,
+        mergeLines: summarizeChanges(local, merged),
+        replaceLines: summarizeChanges(local, doc.data),
+        // A device that never took part in a sync has nothing worth keeping: its own starting values
+        // (for example the default quantities) would only get mixed into the file. Replacing is the clean start.
+        mode: meta.base === null ? "replace" : "merge",
+      });
     } catch {
       setNotice("خواندن فایل نشد.");
     } finally {
@@ -125,15 +142,17 @@ export function SyncSettings() {
     if (!pending) return;
     const meta = readSyncMeta();
     const now = Date.now();
+    const replacing = pending.mode === "replace";
+    const lines = replacing ? pending.replaceLines : pending.mergeLines;
     // The data as it was is kept so this import can be taken back.
     const saved = writeSyncMeta({
       ...meta,
       undo: pending.local,
       base: pending.remote,
       lastSyncAt: now,
-      modifiedAt: pending.lines.length > 0 ? now : meta.modifiedAt,
+      modifiedAt: lines.length > 0 ? now : meta.modifiedAt,
     });
-    applySyncData(pending.merged);
+    applySyncData(replacing ? pending.remote : pending.merged);
     setHasUndo(saved);
     setNotice(
       saved
@@ -268,32 +287,56 @@ export function SyncSettings() {
 
       {pending ? (
         <div className="mt-3 flex flex-col gap-2 rounded-xl bg-bg p-3" aria-live="polite">
-          {pending.lines.length === 0 ? (
-            <p className="text-sm">با این فایل چیزی در این دستگاه عوض نمی‌شود.</p>
-          ) : (
-            <>
-              <p className="text-sm font-bold">این تغییرها اعمال می‌شود:</p>
-              <ul className="flex flex-col">
-                {pending.lines.map((line) => (
-                  <li key={line.field} className="flex items-baseline justify-between gap-3 border-b border-line py-1 text-xs last:border-b-0">
-                    <span>{line.label}</span>
-                    <span className="text-muted tabular-nums">
-                      {line.added > 0 ? `${formatNumber(line.added)} تازه ` : ""}
-                      {line.changed > 0 ? `${formatNumber(line.changed)} تغییر ` : ""}
-                      {line.removed > 0 ? `${formatNumber(line.removed)} حذف` : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-xs leading-5 text-muted">
-                چیزی بی‌خبر پاک نمی‌شود: خریدها و خرج‌های هر دو دستگاه می‌مانند و فقط چیزهایی حذف می‌شوند که در آن دستگاه
-                حذف شده بودند.
-              </p>
-            </>
-          )}
+          <div className="flex gap-2" role="group" aria-label="روش اعمال فایل">
+            {(
+              [
+                ["replace", "مثل فایل شود"],
+                ["merge", "ادغام با این دستگاه"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={pending.mode === mode}
+                onClick={() => setPending({ ...pending, mode })}
+                className={`${buttonClass} flex-1 border ${
+                  pending.mode === mode ? "border-primary bg-primary text-on-primary" : "border-line bg-surface"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs leading-5 text-muted">
+            {pending.mode === "replace"
+              ? "همهٔ داده‌های این دستگاه دقیقاً مثل فایل می‌شود، از جمله مقدار اقلام. چیزی که فقط روی این دستگاه است پاک می‌شود (با «برگرداندن آخرین ورود» برمی‌گردد). برای دستگاه تازه این را بزن."
+              : "داده‌های دو طرف یکی می‌شوند. چیزی که فقط یک طرف دارد می‌ماند و اگر هر دو فرق داشته باشند، دستگاهِ تازه‌تر برنده است. این روش مقدار پیش‌فرض یک دستگاه تازه را روی فایل می‌نشاند."}
+          </p>
+          {(() => {
+            const lines = pending.mode === "replace" ? pending.replaceLines : pending.mergeLines;
+            return lines.length === 0 ? (
+              <p className="text-sm">با این روش چیزی در این دستگاه عوض نمی‌شود.</p>
+            ) : (
+              <>
+                <p className="text-sm font-bold">این تغییرها اعمال می‌شود:</p>
+                <ul className="flex flex-col">
+                  {lines.map((line) => (
+                    <li key={line.field} className="flex items-baseline justify-between gap-3 border-b border-line py-1 text-xs last:border-b-0">
+                      <span>{line.label}</span>
+                      <span className="text-muted tabular-nums">
+                        {line.added > 0 ? `${formatNumber(line.added)} تازه ` : ""}
+                        {line.changed > 0 ? `${formatNumber(line.changed)} تغییر ` : ""}
+                        {line.removed > 0 ? `${formatNumber(line.removed)} حذف` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            );
+          })()}
           <div className="flex gap-2">
             <button type="button" onClick={apply} className={`${buttonClass} flex-1 bg-primary text-on-primary`}>
-              {pending.lines.length === 0 ? "تمام" : "اعمال کن"}
+              {(pending.mode === "replace" ? pending.replaceLines : pending.mergeLines).length === 0 ? "تمام" : "اعمال کن"}
             </button>
             <button type="button" onClick={() => setPending(null)} className={`${buttonClass} border border-line bg-surface`}>
               انصراف

@@ -127,3 +127,14 @@ test("a summary lists what a merge changes, part by part", () => {
   assert.equal(byField.expenses.label, "خرج‌ها");
   assert.deepEqual(summarizeChanges(before, before), []);
 });
+
+test("a fresh device that counts as newer puts its own default quantities over the file; replacing does not", () => {
+  const defaults = { milk: 8, yogurt: 3 };
+  const fresh = { ...start(), qty: { ...defaults } } as SyncData;
+  const file = { ...start(), qty: { milk: 3, yogurt: 0 } } as SyncData;
+  // merging with no shared base: the newer side wins every clash, so a touched fresh device beats the file
+  assert.equal(mergeSyncData(null, fresh, file, true).qty.milk, 8);
+  // the app offers "replace" for a device that never synced: the file is used as it is
+  const lines = summarizeChanges(fresh, file);
+  assert.equal(lines.find((line) => line.field === "qty")?.changed, 2);
+});
