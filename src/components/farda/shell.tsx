@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { CalendarDays, ChartColumn, House, ShoppingBasket, Target } from "lucide-react";
+import {
+  CalendarDays,
+  ChartColumn,
+  House,
+  Settings,
+  ShoppingBasket,
+  Target,
+  X,
+} from "lucide-react";
 import { todayKey } from "@/lib/farda/calendar";
 import { persianMonthKey } from "@/lib/farda/format";
 import { swipeTarget } from "@/lib/farda/swipe";
@@ -14,6 +22,7 @@ import { GoalView } from "./goal-view";
 import { HomeView } from "./home-view";
 import { ReminderPrompt } from "./reminder-prompt";
 import { ReportView } from "./report-view";
+import { SettingsView } from "./settings-view";
 
 const TABS = [
   { id: "home", label: "خانه", icon: House },
@@ -27,6 +36,7 @@ type TabId = (typeof TABS)[number]["id"];
 
 export function AppShell() {
   const [tab, setTab] = useState<TabId>("home");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const qty = usePlan((s) => s.qty);
   const schedules = usePlan((s) => s.schedules);
@@ -67,11 +77,34 @@ export function AppShell() {
   // defaults never overwrite a saved month.
   useEffect(() => {
     if (hydrated) recordMonth(persianMonthKey());
-  }, [hydrated, qty, schedules, priceOverrides, usdPrices, usdRateManual, hiddenItems, feed, goals, purchases, stockCounts, recordMonth]);
+  }, [
+    hydrated,
+    qty,
+    schedules,
+    priceOverrides,
+    usdPrices,
+    usdRateManual,
+    hiddenItems,
+    feed,
+    goals,
+    purchases,
+    stockCounts,
+    recordMonth,
+  ]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [tab]);
+  }, [tab, settingsOpen]);
+
+  const openTab = (id: TabId) => {
+    setSettingsOpen(false);
+    setTab(id);
+  };
+  const title = settingsOpen
+    ? "تنظیمات"
+    : tab === "home"
+      ? "فردا"
+      : TABS.find((item) => item.id === tab)?.label;
 
   // Swiping sideways on the bottom bar moves to the next or previous section.
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
@@ -86,30 +119,57 @@ export function AppShell() {
     if (!start) return;
     const index = TABS.findIndex((item) => item.id === tab);
     // The finger's horizontal move is turned around so the bar follows the finger: swiping left goes to the tab on the left.
-    const target = swipeTarget(index, TABS.length, start.x - event.clientX, event.clientY - start.y);
+    const target = swipeTarget(
+      index,
+      TABS.length,
+      start.x - event.clientX,
+      event.clientY - start.y,
+    );
     if (target === null) return;
     swiped.current = true;
-    setTab(TABS[target].id);
+    openTab(TABS[target].id);
   };
 
   return (
     <div className="min-h-dvh bg-bg text-ink">
       <header className="sticky top-0 z-30 h-16 border-b border-line bg-bg/95 backdrop-blur">
         <div className="mx-auto flex h-full w-full max-w-xl items-center justify-between px-4">
-          <div>
-            <p className="text-xs leading-4 text-muted">برنامه‌ریز تورم</p>
-            <h1 className="text-xl font-extrabold leading-none">فردا</h1>
+          <h1 className="text-xl font-extrabold">{title}</h1>
+          <div className="flex items-center gap-2">
+            <p className="rounded-full border border-line bg-surface px-3 py-1 text-label text-muted tabular-nums">
+              قیمت‌ها: {priceDate}
+            </p>
+            <button
+              type="button"
+              className="flex size-11 items-center justify-center rounded-full text-muted"
+              aria-label={settingsOpen ? "بستن تنظیمات" : "تنظیمات"}
+              onClick={() => setSettingsOpen((open) => !open)}
+            >
+              {settingsOpen ? <X className="size-5" /> : <Settings className="size-5" />}
+            </button>
           </div>
-          <p className="text-xs text-muted">قیمت‌ها: {priceDate}</p>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-xl px-4 pt-4 pb-nav">
-        {tab === "home" ? <HomeView onOpenGoal={() => setTab("goal")} onOpenCalendar={() => setTab("calendar")} /> : null}
-        {tab === "basket" ? <BasketView /> : null}
-        {tab === "calendar" ? <CalendarView onOpenBasket={() => setTab("basket")} /> : null}
-        {tab === "goal" ? <GoalView /> : null}
-        {tab === "report" ? <ReportView /> : null}
+        <div key={settingsOpen ? "settings" : tab} className="view-enter">
+          {settingsOpen ? (
+            <SettingsView />
+          ) : (
+            <>
+              {tab === "home" ? (
+                <HomeView
+                  onOpenGoal={() => setTab("goal")}
+                  onOpenCalendar={() => setTab("calendar")}
+                />
+              ) : null}
+              {tab === "basket" ? <BasketView /> : null}
+              {tab === "calendar" ? <CalendarView onOpenBasket={() => setTab("basket")} /> : null}
+              {tab === "goal" ? <GoalView /> : null}
+              {tab === "report" ? <ReportView /> : null}
+            </>
+          )}
+        </div>
       </main>
 
       <ReminderPrompt enabled={hydrated} />
@@ -133,7 +193,7 @@ export function AppShell() {
         <div className="mx-auto grid w-full max-w-xl grid-cols-5">
           {TABS.map((item) => {
             const Icon = item.icon;
-            const active = tab === item.id;
+            const active = !settingsOpen && tab === item.id;
             return (
               <button
                 key={item.id}
@@ -143,9 +203,18 @@ export function AppShell() {
                 className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-bold ${
                   active ? "text-primary" : "text-muted"
                 }`}
-                onClick={() => setTab(item.id)}
+                onClick={() => openTab(item.id)}
               >
-                <Icon className="size-5" strokeWidth={active ? 2.25 : 1.75} />
+                <span
+                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${active ? "bg-primary-soft" : ""}`}
+                >
+                  <Icon
+                    className="size-5"
+                    strokeWidth={active ? 2.25 : 1.75}
+                    fill={active ? "currentColor" : "none"}
+                    fillOpacity={0.2}
+                  />
+                </span>
                 {item.label}
               </button>
             );

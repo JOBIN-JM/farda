@@ -1,17 +1,28 @@
+import { Target } from "lucide-react";
 import { useEffect, useState } from "react";
-import { formatCompact, formatPercent, formatToman, persianMonthKey, persianMonthLabel } from "@/lib/farda/format";
+import {
+  formatCompact,
+  formatPercent,
+  formatToman,
+  persianMonthKey,
+  persianMonthLabel,
+} from "@/lib/farda/format";
 import { futurePrice, savingsPlan } from "@/lib/farda/money";
 import { useMonthPool, usePlan } from "@/lib/farda/store";
 import type { DayKey } from "@/lib/farda/calendar";
 import { todayKey } from "@/lib/farda/calendar";
-import { ReminderSettings } from "./reminder-settings";
-import { GithubSyncSettings } from "./github-sync-settings";
-import { SyncSettings } from "./sync-settings";
-import { ThemeSettings } from "./theme-settings";
 import { TodayCard } from "./today-card";
-import { Card, MoneyField } from "./ui";
+import { Help, Sheet } from "./sheet";
+import { Card, Delta, MoneyField, Skeleton, Stat, EmptyState } from "./ui";
+import { useCountUp } from "./use-count-up";
 
-export function HomeView({ onOpenGoal, onOpenCalendar }: { onOpenGoal: () => void; onOpenCalendar: () => void }) {
+export function HomeView({
+  onOpenGoal,
+  onOpenCalendar,
+}: {
+  onOpenGoal: () => void;
+  onOpenCalendar: () => void;
+}) {
   const { budget, basket, save, left, paid, discounts } = useMonthPool();
   const setBudget = usePlan((s) => s.setBudget);
   const goals = usePlan((s) => s.goals);
@@ -31,7 +42,9 @@ export function HomeView({ onOpenGoal, onOpenCalendar }: { onOpenGoal: () => voi
   }, []);
 
   const goal = goals.find((item) => item.id === activeGoalId) ?? goals[0];
-  const plan = goal ? savingsPlan(goal.price, goal.annualInflation, goal.months, goal.depositAnnual) : null;
+  const plan = goal
+    ? savingsPlan(goal.price, goal.annualInflation, goal.months, goal.depositAnnual)
+    : null;
   const committed = basket + save;
   const over = left < 0;
   const futureBasket = futurePrice(basket, householdInflation, 12);
@@ -40,26 +53,105 @@ export function HomeView({ onOpenGoal, onOpenCalendar }: { onOpenGoal: () => voi
   const scale = Math.max(budget, committed, 1);
   const basketWidth = (basket / scale) * 100;
   const saveWidth = (save / scale) * 100;
+  const [editing, setEditing] = useState(false);
+  const shownLeft = useCountUp(Math.abs(left));
+  const parts = [
+    { label: "سبد", color: "bg-ink", share: basketWidth, value: formatCompact(basket) },
+    { label: "پس‌انداز هدف", color: "bg-primary", share: saveWidth, value: formatCompact(save) },
+    {
+      label: "آزاد",
+      color: "bg-muted",
+      share: (Math.max(0, left) / scale) * 100,
+      value: over ? "—" : formatCompact(left),
+    },
+  ];
   const checked = Boolean(goal && monthKey && goal.checkInKey === monthKey);
-  const progress = plan && goal && plan.future > 0 ? Math.min(100, (goal.saved / plan.future) * 100) : 0;
+  const progress =
+    plan && goal && plan.future > 0 ? Math.min(100, (goal.saved / plan.future) * 100) : 0;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 pb-16">
+      {today ? (
+        <TodayCard today={today} onOpenCalendar={onOpenCalendar} />
+      ) : (
+        <Skeleton className="h-64" />
+      )}
+
+      <Card>
+        <h2 className="text-title font-bold">بودجه این ماه</h2>
+        <p className={`mt-2 text-hero font-extrabold tabular-nums ${over ? "text-danger" : ""}`}>
+          {formatCompact(shownLeft)}
+        </p>
+        <p className={`text-sm ${over ? "font-bold text-danger" : "text-muted"}`}>
+          {over ? "جلو افتادی" : "می‌ماند"}
+        </p>
+        <div
+          className="mt-4 flex h-3 overflow-hidden rounded-full bg-line"
+          role="img"
+          aria-label="تقسیم بودجه بین سبد، پس‌انداز و باقی‌مانده"
+        >
+          {parts.map((part) => (
+            <div
+              key={part.label}
+              className={`h-full ${part.color}`}
+              style={{ width: `${part.share}%` }}
+            />
+          ))}
+        </div>
+        <dl className="mt-3 grid grid-cols-3 gap-2">
+          {parts.map((part) => (
+            <div key={part.label}>
+              <dt className="flex items-center gap-1 text-label text-muted">
+                <span className={`size-2 rounded-full ${part.color}`} aria-hidden />
+                {part.label}
+              </dt>
+              <dd className="mt-1 text-sm font-bold tabular-nums">{part.value}</dd>
+              <dd className="text-label text-muted tabular-nums">
+                {formatPercent(Math.round(part.share))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {paid > 0 ? (
+          <Help>
+            «سبد» اینجا پیش‌بینی است: تا حالا {formatCompact(paid)} خریده‌ای
+            {discounts > 0 ? ` (با ${formatCompact(discounts)} تخفیف)` : ""} و باقی سبد برنامه‌ای
+            حساب شده.
+          </Help>
+        ) : null}
+        <button
+          type="button"
+          className="mt-3 min-h-11 w-full rounded-xl border border-line text-sm font-bold text-primary"
+          onClick={() => setEditing(true)}
+        >
+          ویرایش بودجه
+        </button>
+        <Sheet open={editing} title="ویرایش بودجه" onClose={() => setEditing(false)}>
+          <MoneyField
+            id="budget"
+            label="درآمد یا بودجه‌ای که واقعاً در اختیار داری"
+            value={budget}
+            onChange={setBudget}
+          />
+        </Sheet>
+      </Card>
+
       {goal && plan ? (
         <section className="rounded-card bg-primary p-5 text-on-primary">
-          <p className="text-sm text-on-primary/80">
-            کنارگذاشت {monthLabel ?? "این ماه"}
+          <p className="text-sm text-on-primary/80">کنارگذاشت {monthLabel ?? "این ماه"}</p>
+          <p className="mt-1 text-4xl font-extrabold leading-tight tabular-nums">
+            {formatCompact(plan.monthly)}
           </p>
-          <p className="mt-1 text-4xl font-extrabold leading-tight tabular-nums">{formatCompact(plan.monthly)}</p>
           <p className="mt-2 text-sm leading-6 text-on-primary/90">
             برای {goal.name}. قیمت روز خرید{" "}
-            <span className="font-bold tabular-nums">{formatCompact(plan.future)}</span>
-            {" "}است، نه {formatCompact(goal.price)} امروز.
+            <span className="font-bold tabular-nums">{formatCompact(plan.future)}</span> است، نه{" "}
+            {formatCompact(goal.price)} امروز.
           </p>
           {plan.shortfall > 0 ? (
             <p className="mt-3 text-sm leading-6 text-on-primary/85">
               اگر فقط قیمت امروز را تقسیم کنی، سرِ موعد حدود{" "}
-              <span className="font-bold tabular-nums">{formatCompact(plan.shortfall)}</span> کم می‌آوری.
+              <span className="font-bold tabular-nums">{formatCompact(plan.shortfall)}</span> کم
+              می‌آوری.
             </p>
           ) : null}
           <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-on-primary/25">
@@ -84,87 +176,54 @@ export function HomeView({ onOpenGoal, onOpenCalendar }: { onOpenGoal: () => voi
       ) : (
         <Card>
           <h2 className="text-lg font-bold">هنوز هدفی نداری</h2>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            یک خرید بگذار تا به‌جای قیمت امروز، قیمت روز خرید را قسط کنیم.
-          </p>
-          <button
-            type="button"
-            className="mt-4 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
-            onClick={onOpenGoal}
-          >
-            تعریف هدف خرید
-          </button>
+          <EmptyState
+            icon={<Target className="size-6" />}
+            text="یک خرید بگذار تا به‌جای قیمت امروز، قیمت روز خرید را قسط کنیم."
+            action={
+              <button
+                type="button"
+                className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
+                onClick={onOpenGoal}
+              >
+                تعریف هدف خرید
+              </button>
+            }
+          />
         </Card>
       )}
 
-      {today ? <TodayCard today={today} onOpenCalendar={onOpenCalendar} /> : null}
-
       <Card>
-        <div className="mb-3 flex items-baseline justify-between gap-3">
-          <h2 className="text-base font-bold">بودجه این ماه</h2>
-          <p className={`text-sm font-bold tabular-nums ${over ? "text-danger" : "text-ink"}`}>
-            {over ? `${formatCompact(Math.abs(left))} جلو افتادی` : `${formatCompact(left)} می‌ماند`}
-          </p>
-        </div>
-        <MoneyField id="budget" label="درآمد یا بودجه‌ای که واقعاً در اختیار داری" value={budget} onChange={setBudget} />
-        <div
-          className="mt-4 flex h-3 overflow-hidden rounded-full bg-line"
-          role="img"
-          aria-label="تقسیم بودجه بین سبد، پس‌انداز و باقی‌مانده"
-        >
-          <div className="h-full bg-ink" style={{ width: `${basketWidth}%` }} />
-          <div className="h-full bg-primary" style={{ width: `${saveWidth}%` }} />
-        </div>
-        <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
-          <div>
-            <dt className="text-muted">سبد</dt>
-            <dd className="mt-1 font-bold tabular-nums">{formatCompact(basket)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">پس‌انداز هدف</dt>
-            <dd className="mt-1 font-bold tabular-nums text-primary">{formatCompact(save)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">آزاد</dt>
-            <dd className="mt-1 font-bold tabular-nums">{over ? "—" : formatCompact(left)}</dd>
-          </div>
-        </dl>
-        {paid > 0 ? (
-          <p className="mt-3 text-xs leading-5 text-muted tabular-nums">
-            «سبد» اینجا پیش‌بینی است: تا حالا {formatCompact(paid)} خریده‌ای
-            {discounts > 0 ? ` (با ${formatCompact(discounts)} تخفیف)` : ""} و باقی سبد برنامه‌ای حساب شده.
-          </p>
-        ) : null}
-      </Card>
-
-      <Card>
-        <h2 className="text-base font-bold">سبد همین خانه، سال بعد</h2>
-        <p className="mt-2 text-sm leading-6 text-muted">
-          اگر تورم رسمی {formatPercent(householdInflation)} بماند و بودجه تکان نخورد، همین خرید ماهانه گران‌تر می‌شود.
+        <h2 className="text-title font-bold">سبد همین خانه، سال بعد</h2>
+        <p className="mt-1 text-label text-muted">
+          با تورم رسمی {formatPercent(householdInflation)} و همین بودجه
         </p>
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-xl bg-bg p-3">
-            <p className="text-xs text-muted">امروز</p>
-            <p className="mt-1 text-lg font-extrabold tabular-nums">{formatCompact(basket)}</p>
-            <p className="mt-1 text-xs text-muted tabular-nums">{formatPercent(basketShare)} بودجه</p>
-          </div>
-          <div className="rounded-xl bg-primary-soft p-3">
-            <p className="text-xs text-muted">۱۲ ماه بعد</p>
-            <p className="mt-1 text-lg font-extrabold tabular-nums text-primary">{formatCompact(futureBasket)}</p>
-            <p className="mt-1 text-xs text-muted tabular-nums">{formatPercent(futureShare)} بودجه امروز</p>
-          </div>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <Stat
+            label="امروز"
+            value={formatCompact(basket)}
+            delta={
+              <span className="text-label text-muted">{formatPercent(basketShare)} بودجه</span>
+            }
+          />
+          <Stat
+            label="۱۲ ماه بعد"
+            value={formatCompact(futureBasket)}
+            delta={
+              <span className="text-label text-muted">
+                {formatPercent(futureShare)} بودجه امروز
+              </span>
+            }
+          />
         </div>
-        <p className="mt-3 text-sm leading-6">
-          اختلاف ماهانه حدود{" "}
-          <span className="font-bold tabular-nums">{formatToman(Math.max(0, futureBasket - basket))}</span>
-          {" "}است. این را هم باید جایی در بودجه جا بدهی.
-        </p>
+        <div className="mt-3">
+          <Delta value={Math.round(futureBasket - basket)}>
+            {formatToman(Math.abs(Math.round(futureBasket - basket)))} در ماه
+            {basket > 0
+              ? ` (${formatPercent((Math.abs(futureBasket - basket) / basket) * 100)})`
+              : ""}
+          </Delta>
+        </div>
       </Card>
-
-      <ReminderSettings />
-      <ThemeSettings />
-      <GithubSyncSettings />
-      <SyncSettings />
     </div>
   );
 }

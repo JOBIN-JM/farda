@@ -76,7 +76,7 @@ export function ItemPicker({
   }
 
   return (
-    <div className="flex h-[min(60dvh,26rem)] overflow-hidden rounded-xl border border-line bg-surface">
+    <div className="view-enter flex h-[min(60dvh,26rem)] overflow-hidden rounded-xl border border-line bg-surface">
       <div ref={paneRef} onScroll={onScroll} className="relative min-w-0 flex-1 overflow-y-auto overscroll-contain">
         {groups.map((group) => (
           <section
