@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { CalendarDays, ChartColumn, House, ShoppingBasket, Target } from "lucide-react";
 import { todayKey } from "@/lib/farda/calendar";
 import { persianMonthKey } from "@/lib/farda/format";
+import { swipeTarget } from "@/lib/farda/swipe";
 import { usePlan, usePriceDate } from "@/lib/farda/store";
+import { installSyncTracker } from "@/lib/farda/sync-meta";
+import { installThemeListener } from "@/lib/farda/theme-dom";
+import { useGithubAutoSync } from "@/lib/farda/use-github-sync";
 import { usePriceFeed } from "@/lib/farda/use-price-feed";
 import { BasketView } from "./basket-view";
 import { CalendarView } from "./calendar-view";
@@ -27,7 +31,11 @@ export function AppShell() {
   const qty = usePlan((s) => s.qty);
   const schedules = usePlan((s) => s.schedules);
   const priceOverrides = usePlan((s) => s.priceOverrides);
+  const usdPrices = usePlan((s) => s.usdPrices);
+  const usdRateManual = usePlan((s) => s.usdRateManual);
   const hiddenItems = usePlan((s) => s.hiddenItems);
+  const purchases = usePlan((s) => s.purchases);
+  const stockCounts = usePlan((s) => s.stockCounts);
   const feed = usePlan((s) => s.feed);
   const priceDate = usePriceDate();
   const goals = usePlan((s) => s.goals);
@@ -41,6 +49,15 @@ export function AppShell() {
 
   usePriceFeed(hydrated);
 
+  // Colour the browser bar for the theme and follow the phone while the choice is "system".
+  useEffect(() => installThemeListener(), []);
+
+  // Note when the user changes something that is synced, so that on a clash the device changed later wins.
+  useEffect(() => (hydrated ? installSyncTracker() : undefined), [hydrated]);
+
+  // Keep this device and the private GitHub file equal, once the person has connected one.
+  useGithubAutoSync(hydrated);
+
   // The reminder only asks about days from the first one the app was used.
   useEffect(() => {
     if (hydrated && trackingSince === null) startTracking(todayKey());
@@ -50,11 +67,30 @@ export function AppShell() {
   // defaults never overwrite a saved month.
   useEffect(() => {
     if (hydrated) recordMonth(persianMonthKey());
-  }, [hydrated, qty, schedules, priceOverrides, hiddenItems, feed, goals, recordMonth]);
+  }, [hydrated, qty, schedules, priceOverrides, usdPrices, usdRateManual, hiddenItems, feed, goals, purchases, stockCounts, recordMonth]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab]);
+
+  // Swiping sideways on the bottom bar moves to the next or previous section.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
+  const onNavPointerDown = (event: PointerEvent) => {
+    swiped.current = false;
+    swipeStart.current = { x: event.clientX, y: event.clientY };
+  };
+  const onNavPointerUp = (event: PointerEvent) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) return;
+    const index = TABS.findIndex((item) => item.id === tab);
+    // The finger's horizontal move is turned around so the bar follows the finger: swiping left goes to the tab on the left.
+    const target = swipeTarget(index, TABS.length, start.x - event.clientX, event.clientY - start.y);
+    if (target === null) return;
+    swiped.current = true;
+    setTab(TABS[target].id);
+  };
 
   return (
     <div className="min-h-dvh bg-bg text-ink">
@@ -78,7 +114,22 @@ export function AppShell() {
 
       <ReminderPrompt enabled={hydrated} />
 
-      <nav className="nav-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface" aria-label="بخش‌های اصلی">
+      <nav
+        className="nav-safe fixed inset-x-0 bottom-0 z-20 touch-pan-y border-t border-line bg-surface"
+        aria-label="بخش‌های اصلی"
+        onPointerDown={onNavPointerDown}
+        onPointerUp={onNavPointerUp}
+        onPointerCancel={() => {
+          swipeStart.current = null;
+        }}
+        onClickCapture={(event) => {
+          // A swipe that began and ended on the same button must not also count as a tap on it.
+          if (!swiped.current) return;
+          swiped.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
         <div className="mx-auto grid w-full max-w-xl grid-cols-5">
           {TABS.map((item) => {
             const Icon = item.icon;

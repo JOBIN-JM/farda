@@ -30,7 +30,6 @@ export const CATEGORIES: { id: CategoryId; label: string }[] = [
  * Reference prices for Aban 1405 (early November 2026).
  * Food: Statistical Center / market watches published that month.
  * Internet: MCI and Irancell tariffs after the 1 Aban increase.
- * Subscriptions: published monthly plans the same month.
  */
 export const CATALOG: CatalogItem[] = [
   { id: "milk", name: "شیر پاستوریزه", category: "dairy", unit: "لیتر", price: 140_000, defaultQty: 8, portion: { label: "میلی‌لیتر", perUnit: 1000 } },
@@ -49,9 +48,6 @@ export const CATALOG: CatalogItem[] = [
   { id: "net-50", name: "اینترنت همراه ۵۰ گیگ", category: "service", unit: "۳۰ روز", price: 590_590, defaultQty: 1 },
   { id: "fiber", name: "فیبر نوری ۵۵ گیگ", category: "service", unit: "ماه", price: 277_200, defaultQty: 0 },
   { id: "tdlte", name: "اینترنت ثابت ۳۰ گیگ", category: "service", unit: "ماه", price: 172_460, defaultQty: 0 },
-  { id: "filimo", name: "اشتراک فیلیمو", category: "service", unit: "ماه، با تبلیغ", price: 308_000, defaultQty: 0 },
-  { id: "namava", name: "اشتراک نماوا", category: "service", unit: "ماه", price: 190_000, defaultQty: 0 },
-  { id: "filmnet", name: "اشتراک فیلم‌نت", category: "service", unit: "ماه", price: 195_000, defaultQty: 0 },
 ];
 
 export const INFLATION_PRESETS = [

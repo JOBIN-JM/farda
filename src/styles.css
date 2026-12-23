@@ -19,8 +19,62 @@
   --color-danger: #b8432f;
   --color-danger-soft: #f6e4dc;
   --color-on-danger: #fff8f4;
+  /* The dark layer behind a sheet or a side panel. */
+  --color-scrim: #1c1814;
   --font-sans: "Vazirmatn", "Segoe UI", tahoma, sans-serif;
   --radius-card: 1.25rem;
+}
+
+/*
+ * Themes. The light theme above is the default. `data-theme` is set on <html> before the first paint
+ * (see THEME_BOOT_SCRIPT) from the saved choice, or from the phone's setting for "system".
+ * Every colour a component uses comes from a token, so a theme only has to redefine the tokens.
+ * Red stays reserved for danger in every theme.
+ */
+:root {
+  color-scheme: light;
+  /* One colour per basket category: `solid` for headers, `soft` for tints, `on` for text on `solid`. */
+  --cat-dairy-solid: #2f6f9f;
+  --cat-dairy-soft: #e3eef6;
+  --cat-protein-solid: #9a5a14;
+  --cat-protein-soft: #f6ead9;
+  --cat-staple-solid: #5b7f2b;
+  --cat-staple-soft: #e8f0da;
+  --cat-service-solid: #6a5a9a;
+  --cat-service-soft: #ece8f5;
+  --cat-on: #ffffff;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #17130f;
+  --color-surface: #211c17;
+  --color-ink: #f2ece3;
+  --color-muted: #aa9f92;
+  --color-line: #3b332a;
+  --color-primary: #54b9b5;
+  --color-primary-soft: #17312f;
+  --color-on-primary: #06201f;
+  --color-danger: #e57a66;
+  --color-danger-soft: #3b2019;
+  --color-on-danger: #2b0d07;
+  --color-scrim: #000000;
+  --cat-dairy-solid: #7bb4e0;
+  --cat-dairy-soft: #1b2a38;
+  --cat-protein-solid: #e0a463;
+  --cat-protein-soft: #33261a;
+  --cat-staple-solid: #9cc563;
+  --cat-staple-soft: #232e17;
+  --cat-service-solid: #b5a5e6;
+  --cat-service-soft: #2a2540;
+  --cat-on: #14110e;
+}
+
+/* A second light theme: the same cream, with an indigo brand colour. */
+:root[data-theme="indigo"] {
+  --color-primary: #3d4fa3;
+  --color-primary-soft: #e0e5f7;
+  --color-on-primary: #f5f6fd;
 }
 
 @layer base {

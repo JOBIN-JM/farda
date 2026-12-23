@@ -12,9 +12,12 @@ import {
   visibleItems,
   cleanPortion,
   diffEdit,
+  hasLetter,
+  LOW_PRICE_TOMAN,
   newCustomId,
   resolveItems,
 } from "./items.ts";
+import { parseToman } from "./format.ts";
 import { cleanPriceMap } from "./price-feed.ts";
 import { monthlyQty } from "./schedule.ts";
 
@@ -179,4 +182,43 @@ describe("hidden items", () => {
     );
     assert.equal(basketTotal(qty, {}, {}, visibleItems(items, [])), full);
   });
+});
+
+describe("letters in names and units", () => {
+  it("accepts words in Persian and Latin, with digits mixed in", () => {
+    for (const text of ["عدد", "کیلوگرم", "pack", "۳۰ روز", "بسته ۲ تایی", "7up"]) assert.equal(hasLetter(text), true, text);
+  });
+
+  it("refuses a bare number or punctuation (a count typed into a name box)", () => {
+    for (const text of ["1", "۱۰", "٣٥", "10.5", "-", "  ", ""]) assert.equal(hasLetter(text), false, text);
+  });
+
+  it("treats under a thousand toman as a probable thousands typo", () => {
+    assert.equal(LOW_PRICE_TOMAN, 1000);
+    assert.ok(35 < LOW_PRICE_TOMAN && 35_000 >= LOW_PRICE_TOMAN);
+  });
+});
+
+describe("amounts typed with words", () => {
+  const cases: [string, number][] = [
+    ["35000", 35_000],
+    ["35,000", 35_000],
+    ["۳۵٬۰۰۰", 35_000],
+    ["35.000", 35_000],
+    ["35 هزار", 35_000],
+    ["۳۵ هزار تومان", 35_000],
+    ["۳۵هزار", 35_000],
+    ["۲ میلیون", 2_000_000],
+    ["۱.۵ میلیون", 1_500_000],
+    ["۱٫۵ میلیون", 1_500_000],
+    ["۲ میلیون و ۵۰۰", 2_500_000],
+    ["۲ میلیون و ۵۰۰ هزار", 2_500_000],
+    ["۳۵ هزار و ۵۰۰", 35_500],
+    ["", 0],
+    ["هزار", 0],
+    ["abc", 0],
+  ];
+  for (const [raw, expected] of cases) {
+    it(`reads ${JSON.stringify(raw)} as ${expected}`, () => assert.equal(parseToman(raw), expected));
+  }
 });

@@ -109,6 +109,18 @@ export function describeSchedule(schedule: Schedule, portionLabel: string): stri
   } else {
     when = `ماهی یک‌بار، روز ${fa(recurrence.dayOfMonth)}`;
   }
+  const byDay = schedule.qtyByWeekday;
+  if (recurrence.kind === "weekdays" && byDay && recurrence.days.some((d) => (byDay[d] ?? schedule.qty) !== schedule.qty)) {
+    // Different amounts on different days: "شنبه، یکشنبه ۲ عدد · دوشنبه ۵ عدد", days with the same amount together.
+    const groups = new Map<number, number[]>();
+    for (const day of recurrence.days) {
+      const amount = byDay[day] ?? schedule.qty;
+      groups.set(amount, [...(groups.get(amount) ?? []), day]);
+    }
+    return [...groups]
+      .map(([amount, days]) => `${days.map((d) => WEEKDAY_NAMES[d]).join("، ")} ${fa(amount)} ${portionLabel}`)
+      .join(" · ");
+  }
   return `${when} · ${fa(schedule.qty)} ${portionLabel} هر بار`;
 }
 

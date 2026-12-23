@@ -1,10 +1,12 @@
 import { CATALOG, MAX_ITEM_PRICE, type CatalogItem, type PriceMap } from "./catalog.ts";
+import { cleanUsdRate } from "./usd.ts";
 
 /**
  * Feed format (`public/prices.json`, version 1):
  *
  *   { "version": 1, "asOf": "2026-11-14", "items": { "milk": 140000, ... } }
  *
+ * An optional `"usd"` (toman per dollar, e.g. 180000) is used for items the user priced in dollars.
  * `asOf` is an ISO date (the day the prices were collected) and is what decides
  * whether a feed is newer than the one the app already has. Items missing from
  * the feed simply fall back to the catalog price.
@@ -12,6 +14,8 @@ import { CATALOG, MAX_ITEM_PRICE, type CatalogItem, type PriceMap } from "./cata
 export type PriceFeed = {
   asOf: string;
   prices: PriceMap;
+  /** Toman per dollar, when the feed has one. */
+  usd?: number;
 };
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,19 +45,21 @@ function validAsOf(asOf: unknown, now: Date): asOf is string {
 /** Validate a downloaded feed. Returns null for anything that should be ignored. */
 export function parsePriceFeed(raw: unknown, now = new Date()): PriceFeed | null {
   if (!raw || typeof raw !== "object") return null;
-  const { version, asOf, items } = raw as Record<string, unknown>;
+  const { version, asOf, items, usd } = raw as Record<string, unknown>;
   if (version !== 1 || !validAsOf(asOf, now)) return null;
   const prices = cleanPriceMap(items);
-  return Object.keys(prices).length > 0 ? { asOf, prices } : null;
+  const rate = cleanUsdRate(usd);
+  return Object.keys(prices).length > 0 ? { asOf, prices, ...(rate ? { usd: rate } : {}) } : null;
 }
 
 /** Restore a feed we saved earlier (no clock check: it was valid when stored). */
 export function restoreFeed(raw: unknown): PriceFeed | null {
   if (!raw || typeof raw !== "object") return null;
-  const { asOf, prices } = raw as Record<string, unknown>;
+  const { asOf, prices, usd } = raw as Record<string, unknown>;
   if (typeof asOf !== "string" || !ISO_DAY.test(asOf)) return null;
   const clean = cleanPriceMap(prices);
-  return Object.keys(clean).length > 0 ? { asOf, prices: clean } : null;
+  const rate = cleanUsdRate(usd);
+  return Object.keys(clean).length > 0 ? { asOf, prices: clean, ...(rate ? { usd: rate } : {}) } : null;
 }
 
 export function isNewerFeed(next: PriceFeed, current: PriceFeed | null): boolean {

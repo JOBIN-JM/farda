@@ -9,11 +9,15 @@
  *        --force (publish even if a price jumped more than 25%) · --any-branch (allow publishing from a non-main branch)
  *        --debug-dump (save each raw response, first 200 KB, in data/.debug/ so an extractor can be fixed from a real sample;
  *                      implies --refresh)
+ *        --no-usd (do not read the dollar rate) ·
  *        --refresh (ignore cached prices and fetch every link again) · --ignore-cooldown (send requests even right after a 403/429)
  *
  * Cache: every price read successfully is kept in data/.cache/price-cache.json for 12 hours (FARDA_CACHE_HOURS), so running
  * check and then publish, or re-running after an interruption, only fetches what is missing. After a 403/429 no request
  * is sent for 6 hours (FARDA_COOLDOWN_HOURS); prices already in the cache are still used.
+ * Dollar rate: one request per run to Nobitex (Tether in rial, shown and converted to toman) is written as "usd" in
+ * prices.json. A "usd,<toman per dollar>" line in data/prices-manual.csv wins over it. If the request fails, the rate
+ * already in the feed stays. FARDA_USD_URL changes the address; --debug-dump saves the raw answer (data/.debug/usd-nobitex.json).
  * With npm, flags go after "--":  npm run prices:publish -- --force   (without "--" npm swallows the flag)
  *
  * Inputs: data/price-sources.json (product links per item: digikala.com, marketban.com or torob.com) and data/prices-manual.csv
@@ -28,6 +32,7 @@ import {
   MAX_JUMP,
   DEFAULT_CACHE_HOURS,
   DEFAULT_COOLDOWN_HOURS,
+  DEFAULT_USD_URL,
   aggregateNote,
   blockCooldown,
   cacheLookup,
@@ -42,6 +47,7 @@ import {
   parseCache,
   parseJsonText,
   parseManualCsv,
+  parseNobitexUsdt,
   parseSources,
   planUpdate,
   priceFromDigikala,
@@ -61,6 +67,9 @@ const CACHE_PATH = join(ROOT, "data", ".cache", "price-cache.json");
 const API_BASE = process.env.FARDA_API_BASE ?? "https://api.digikala.com/v1/product/";
 const USER_AGENT = process.env.FARDA_UA ?? "Mozilla/5.0 (compatible; farda-price-check/1.0; personal use)";
 const FETCH_TIMEOUT_MS = 15_000;
+const USD_URL = process.env.FARDA_USD_URL ?? DEFAULT_USD_URL;
+// Nobitex asks bots to say so in the User-Agent.
+const USD_UA = process.env.FARDA_USD_UA ?? "TraderBot/farda-price-check";
 
 const args = new Set(process.argv.slice(2));
 const publish = args.has("--publish");
@@ -70,6 +79,7 @@ const force = args.has("--force");
 const debugDump = args.has("--debug-dump");
 const refresh = args.has("--refresh") || debugDump; // a dump needs the real response, not a cached number
 const ignoreCooldown = args.has("--ignore-cooldown");
+const noUsd = args.has("--no-usd");
 const hoursFromEnv = (name, fallback) => (Number(process.env[name]) > 0 ? Number(process.env[name]) : fallback);
 const CACHE_HOURS = hoursFromEnv("FARDA_CACHE_HOURS", DEFAULT_CACHE_HOURS);
 const COOLDOWN_HOURS = hoursFromEnv("FARDA_COOLDOWN_HOURS", DEFAULT_COOLDOWN_HOURS);
@@ -268,6 +278,42 @@ async function collect(sources, startCache) {
   return { collected, failed, partial };
 }
 
+/** One GET to the exchange for the dollar (Tether) rate. Never stops the run: on any problem the feed keeps its rate. */
+async function fetchUsdRate() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(USD_URL, {
+      signal: controller.signal,
+      headers: { Accept: "application/json", "User-Agent": USD_UA },
+    });
+    const body = await response.text();
+    if (debugDump) {
+      try {
+        mkdirSync(DEBUG_DIR, { recursive: true });
+        writeFileSync(join(DEBUG_DIR, "usd-nobitex.json"), truncateForDump(body).text);
+        console.log("    ↳ data/.debug/usd-nobitex.json");
+      } catch (error) {
+        console.log(`    ↳ could not save the debug dump: ${error?.message ?? error}`);
+      }
+    }
+    if (!response.ok) {
+      const blocked = response.status === 403 || response.status === 429;
+      return { toman: null, why: `HTTP ${response.status}${blocked ? " (blocked or rate limited; wait and try again later)" : ""}` };
+    }
+    const { value, error } = parseJsonText(body);
+    if (error) return { toman: null, why: `the answer is not JSON (${error})` };
+    const reading = parseNobitexUsdt(value);
+    if (!reading.ok) return { toman: null, why: reading.reason };
+    console.log(`USD rate: Nobitex usdt-rls ${fmt(reading.rial)} rial (${reading.from}) ÷ 10 → ${fmt(reading.toman)} toman per dollar`);
+    return { toman: reading.toman, why: null };
+  } catch (error) {
+    return { toman: null, why: error?.name === "AbortError" ? "timed out" : String(error?.message ?? error) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function fail(code, message) {
   console.error(`\n✗ ${message}`);
   process.exit(code);
@@ -287,7 +333,7 @@ async function main() {
   }
 
   const previousRaw = existsSync(FEED_PATH) ? readJson(FEED_PATH, "public/prices.json") : null;
-  const previous = previousRaw ? restoreFeed({ asOf: previousRaw.asOf, prices: previousRaw.items }) : null;
+  const previous = previousRaw ? restoreFeed({ asOf: previousRaw.asOf, prices: previousRaw.items, usd: previousRaw.usd }) : null;
 
   // Refuse to publish from a random branch before touching anything.
   let branch = "";
@@ -335,8 +381,24 @@ async function main() {
     console.log(`\n⚠ Priced from fewer links than configured (see the ✗ lines above): ${partial.join(", ")}`);
   }
 
+  // Dollar rate
+  let collectedUsd = null;
+  if (!offline && !noUsd) {
+    if (manualFile.usd) {
+      console.log(`\nUSD rate: ${fmt(manualFile.usd)} toman per dollar from prices-manual.csv (not fetched).`);
+    } else {
+      console.log("");
+      const { toman, why } = await fetchUsdRate();
+      collectedUsd = toman;
+      if (why) {
+        const kept = previous?.usd ? `; the feed keeps ${fmt(previous.usd)} toman` : "; the feed has no rate yet";
+        console.log(`⚠ USD rate not read: ${why}${kept}.`);
+      }
+    }
+  }
+
   // Plan
-  const plan = planUpdate({ previous, manual: manualFile.prices, collected });
+  const plan = planUpdate({ previous, manual: manualFile.prices, collected, manualUsd: manualFile.usd ?? null, collectedUsd });
   console.log("");
   if (plan.changes.length === 0) {
     console.log("✓ No changes; prices.json stays as it is.");

@@ -235,3 +235,43 @@ describe("calendar days", () => {
     assert.equal(formatDayLabel("2026-11-14"), "۲۳ آبان · شنبه");
   });
 });
+
+describe("different amounts on different weekdays", () => {
+  // Saturday and Sunday 2 eggs, Monday and Tuesday 5.
+  const split: Schedule = {
+    recurrence: { kind: "weekdays", days: [0, 1, 2, 3] },
+    qty: 2,
+    qtyByWeekday: { 0: 2, 1: 2, 2: 5, 3: 5 },
+  };
+
+  it("counts each weekday with its own amount", () => {
+    const days = scheduledDays(split, aban);
+    const expected = days.reduce((sum, day) => sum + ([0, 1].includes(weekdayOf(day)) ? 2 : 5), 0);
+    assert.equal(monthlyCount(split, aban), expected);
+    assert.ok(expected > days.length * 2, "heavier days really add more than the base amount");
+  });
+
+  it("groups days with the same amount when describing it", () => {
+    assert.equal(describeSchedule(split, "عدد"), "شنبه، یکشنبه ۲ عدد · دوشنبه، سه‌شنبه ۵ عدد");
+  });
+
+  it("keeps the usual wording when every day has the same amount", () => {
+    const same: Schedule = { recurrence: { kind: "weekdays", days: [0, 2] }, qty: 3, qtyByWeekday: { 0: 3, 2: 3 } };
+    assert.equal(describeSchedule(same, "عدد"), "شنبه، دوشنبه · ۳ عدد هر بار");
+  });
+
+  it("a day missing from the map uses the base amount", () => {
+    const partial: Schedule = { recurrence: { kind: "weekdays", days: [0, 2] }, qty: 3, qtyByWeekday: { 2: 7 } };
+    assert.equal(describeSchedule(partial, "عدد"), "شنبه ۳ عدد · دوشنبه ۷ عدد");
+    const saturday = aban.find((day) => weekdayOf(day) === 0)!;
+    const monday = aban.find((day) => weekdayOf(day) === 2)!;
+    assert.equal(qtyOn(partial, saturday), 3);
+    assert.equal(qtyOn(partial, monday), 7);
+  });
+
+  it("survives a save and load, and drops junk amounts", () => {
+    assert.deepEqual(cleanSchedule(JSON.parse(JSON.stringify(split))), split);
+    const dirty = cleanSchedule({ ...split, qtyByWeekday: { 0: 2, 9: 4, 1: -3, 2: "x" } });
+    assert.deepEqual(dirty?.qtyByWeekday, { 0: 2 });
+  });
+});

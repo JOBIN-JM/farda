@@ -71,6 +71,9 @@ describe("price feed", () => {
   });
 
   it("rejects malformed, wrong-version, empty and far-future feeds", () => {
+    assert.deepEqual(parsePriceFeed({ ...good, usd: 180_000 }, now), { asOf: "2026-11-14", prices: { milk: 150_000 }, usd: 180_000 });
+    assert.deepEqual(parsePriceFeed({ ...good, usd: -1 }, now), { asOf: "2026-11-14", prices: { milk: 150_000 } });
+    assert.deepEqual(restoreFeed({ asOf: "2026-11-14", prices: { milk: 1 }, usd: 170_000 }), { asOf: "2026-11-14", prices: { milk: 1 }, usd: 170_000 });
     assert.equal(parsePriceFeed(null, now), null);
     assert.equal(parsePriceFeed({ ...good, version: 2 }, now), null);
     assert.equal(parsePriceFeed({ ...good, asOf: "14 Nov" }, now), null);
@@ -109,11 +112,13 @@ describe("price feed", () => {
     assert.equal(formatFeedDate("garbage"), "garbage");
   });
 
-  it("ships a public/prices.json that matches the catalog and parses", () => {
+  it("ships a public/prices.json that covers the catalog and parses", () => {
     const raw = JSON.parse(readFileSync(new URL("../../../public/prices.json", import.meta.url), "utf8"));
-    const feed = parsePriceFeed(raw, now);
+    // The feed is dated the day it was collected, so judge it on that day (a fixed `now` goes stale).
+    const feed = parsePriceFeed(raw, new Date(`${raw.asOf}T12:00:00Z`));
     assert.ok(feed);
     assert.equal(Object.keys(feed.prices).length, CATALOG.length);
-    for (const item of CATALOG) assert.equal(feed.prices[item.id], item.price);
+    // The feed carries newer prices than the catalog, so only the set of items has to match.
+    assert.deepEqual(Object.keys(feed.prices).sort(), CATALOG.map((item) => item.id).sort());
   });
 });

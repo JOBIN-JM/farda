@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { averageSpend, monthRows } from "./history.ts";
+import { CATALOG } from "./catalog.ts";
+import { averageSpend, lineTotal, monthRows, sameItems, sanitizeMonthItems, snapshotItems } from "./history.ts";
 
 const spend = (day: string, amount: number) => ({ day, amount });
 
@@ -59,5 +60,56 @@ describe("monthly report rows", () => {
     ]);
     assert.equal(averageSpend(rows), 20);
     assert.equal(averageSpend([]), 0);
+  });
+});
+
+describe("month basket lines", () => {
+  const milk = CATALOG.find((i) => i.id === "milk")!;
+  const eggs = CATALOG.find((i) => i.id === "eggs")!;
+  const tea = CATALOG.find((i) => i.id === "tea")!;
+
+  it("keeps only items with a quantity, priced edit > feed > catalog", () => {
+    const lines = snapshotItems({ milk: 2, eggs: 0.5, tea: 0 }, { milk: 150_000 }, { eggs: 600_000, milk: 1 }, [milk, eggs, tea]);
+    assert.deepEqual(
+      lines.map((l) => [l.id, l.qty, l.price]),
+      [
+        ["milk", 2, 150_000],
+        ["eggs", 0.5, 600_000],
+      ],
+    );
+    assert.equal(lines[0].name, milk.name);
+    assert.equal(lines[0].unit, milk.unit);
+    assert.equal(lineTotal(lines[1]), 300_000);
+  });
+
+  it("falls back to the catalog price when there is no edit or feed", () => {
+    assert.equal(snapshotItems({ tea: 1 }, {}, undefined, [tea])[0].price, tea.price);
+  });
+
+  it("sanitizes saved lines: drops bad ones, duplicates and non-arrays", () => {
+    assert.equal(sanitizeMonthItems(undefined), undefined);
+    assert.equal(sanitizeMonthItems("x"), undefined);
+    assert.equal(sanitizeMonthItems([{ id: "a", qty: 0, price: 5 }]), undefined);
+    const clean = sanitizeMonthItems([
+      { id: "milk", name: " شیر ", unit: "لیتر", qty: 2, price: 100 },
+      { id: "milk", name: "dup", unit: "", qty: 1, price: 1 },
+      { id: "x", name: 5, unit: 3, qty: 1.5, price: 10 },
+      { id: "bad", name: "n", unit: "u", qty: Number.NaN, price: 10 },
+      { id: "neg", name: "n", unit: "u", qty: 1, price: -1 },
+      null,
+      7,
+    ])!;
+    assert.deepEqual(clean, [
+      { id: "milk", name: "شیر", unit: "لیتر", qty: 2, price: 100 },
+      { id: "x", name: "x", unit: "", qty: 1.5, price: 10 },
+    ]);
+  });
+
+  it("compares lines by value", () => {
+    const a = [{ id: "m", name: "n", unit: "u", qty: 1, price: 2 }];
+    assert.equal(sameItems(a, [{ ...a[0] }]), true);
+    assert.equal(sameItems(a, [{ ...a[0], price: 3 }]), false);
+    assert.equal(sameItems(undefined, []), true);
+    assert.equal(sameItems(undefined, a), false);
   });
 });

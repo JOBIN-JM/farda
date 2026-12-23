@@ -17,6 +17,32 @@ export function parseDigits(raw: string): number {
   return Number(normalized);
 }
 
+const AMOUNT_WORDS: [RegExp, number][] = [
+  [/میلیارد|billion/i, 1_000_000_000],
+  [/میلیون|million/i, 1_000_000],
+  [/هزار|thousand/i, 1_000],
+];
+
+/**
+ * An amount in toman typed by a person. Plain digits work as before ("35000", "35,000", "۳۵٬۰۰۰").
+ * Amounts written with a word are read as they sound: "۳۵ هزار" is 35,000, "۲ میلیون" is 2,000,000,
+ * "۱.۵ میلیون" is 1,500,000, and "۲ میلیون و ۵۰۰" is 2,500,000 (a bare number after a word counts in
+ * the next smaller unit). Without this the word was dropped and "۳۵ هزار" silently became 35.
+ */
+export function parseToman(raw: string): number {
+  const text = foldDigits(raw);
+  if (!AMOUNT_WORDS.some(([word]) => word.test(text))) return parseDigits(raw);
+  let total = 0;
+  let nextUnit: number | null = null;
+  for (const [, num, rest] of text.matchAll(/(\d+(?:\.\d+)?)([^\d]*)/g)) {
+    const word = AMOUNT_WORDS.find(([pattern]) => pattern.test(rest));
+    const unit: number = word ? word[1] : (nextUnit ?? 1);
+    total += Number(num) * unit;
+    nextUnit = unit >= 1_000 ? unit / 1_000 : null;
+  }
+  return Number.isFinite(total) ? Math.round(total) : 0;
+}
+
 export function parseDecimal(raw: string): number {
   const normalized = foldDigits(raw).replace(/[^\d.]/g, "");
   const n = Number(normalized);

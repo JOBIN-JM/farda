@@ -1,0 +1,70 @@
+# Builds the app as static files and publishes them to a separate PUBLIC repo that serves GitHub Pages.
+# This repo (code) stays private; only the built files are public.
+#
+# One-time setup:
+#   1. Create the public repo named <your-user>.github.io (with a README so it has a main branch).
+#   2. Make a fine-grained token for that repo only (Contents: read and write).
+#   3. Save it in this repo as the secret PAGES_DEPLOY_TOKEN.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main, app-features]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PAGES_REPO: JOBIN-JM/jobin-jm.github.io
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # A broken build must never replace the working site.
+      - name: Test the app logic
+        run: node --experimental-strip-types --test src/lib/farda/*.test.ts
+
+      - name: Build static files
+        run: npm run build:static
+
+      - name: Check out the Pages repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PAGES_REPO }}
+          token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+          path: pages
+
+      - name: Copy the build into it
+        run: |
+          find pages -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r dist/client/. pages/
+          # Without this file GitHub Pages hides names that start with an underscore (_shell.html, __grok).
+          touch pages/.nojekyll
+
+      - name: Publish
+        working-directory: pages
+        run: |
+          git config user.name "farda-deploy"
+          git config user.email "farda-deploy@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed, nothing to publish."
+          else
+            git commit -m "Deploy ${GITHUB_SHA::7}"
+            git push
+          fi

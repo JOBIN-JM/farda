@@ -1,16 +1,28 @@
 import { useId, useState } from "react";
+import { MoneyUnitPicker } from "./money-unit-picker";
 import { EyeOff } from "lucide-react";
-import { CATEGORIES, MAX_ITEM_PRICE, type CatalogItem, type CategoryId } from "@/lib/farda/catalog";
-import { formatNumber, formatWords, parseDigits } from "@/lib/farda/format";
+import { CATEGORIES, type CatalogItem, type CategoryId } from "@/lib/farda/catalog";
+import { formatDecimal, formatNumber, formatWords, parseDigits } from "@/lib/farda/format";
+import { MONEY_UNITS, moneyHint, parseMoney, priceInRange, typedNumber, type MoneyUnit } from "@/lib/farda/money-input";
+import { cleanUsdAmount, cleanUsdRate, usdToToman, type UsdRate } from "@/lib/farda/usd";
 import {
   MAX_NAME_LENGTH,
   MAX_PORTION_LABEL_LENGTH,
   MAX_UNIT_LENGTH,
   cleanCustomItem,
+  hasLetter,
   type ItemDraft,
 } from "@/lib/farda/items";
 
 export type ItemFormMode = "new" | "custom" | "builtin";
+
+/** Dollar details that go with a saved item when its price was typed in dollars. */
+export type ItemUsd = {
+  /** Dollar price of one unit, or null when the price was typed in toman. */
+  usd: number | null;
+  /** A new dollar rate (toman) the person typed here, if it differs from the one in use. */
+  rate: number | null;
+};
 
 const fieldClass =
   "flex items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-primary";
@@ -26,6 +38,8 @@ export function ItemForm({
   item,
   isEdited = false,
   hasSchedule = false,
+  usd = null,
+  usdRate = null,
   onSave,
   onCancel,
   onRemove,
@@ -37,7 +51,11 @@ export function ItemForm({
   /** A built-in item that has been changed from the catalog. */
   isEdited?: boolean;
   hasSchedule?: boolean;
-  onSave: (draft: ItemDraft) => void;
+  /** The item's dollar price, when it has one. */
+  usd?: number | null;
+  /** The dollar rate in use, or null when there is none yet. */
+  usdRate?: UsdRate | null;
+  onSave: (draft: ItemDraft, extras: ItemUsd) => void;
   onCancel: () => void;
   onRemove?: () => void;
   onReset?: () => void;
@@ -48,14 +66,27 @@ export function ItemForm({
   const [name, setName] = useState(item?.name ?? "");
   const [category, setCategory] = useState<CategoryId>(item?.category ?? "staple");
   const [unit, setUnit] = useState(item?.unit ?? "");
-  const [priceDraft, setPriceDraft] = useState(item ? String(item.price) : "");
+  const [unitChoice, setUnitChoice] = useState<MoneyUnit>(usd !== null ? "usd" : "toman");
+  const [priceDraft, setPriceDraft] = useState(usd !== null ? String(usd) : item ? String(item.price) : "");
+  const [rateDraft, setRateDraft] = useState(usdRate ? String(usdRate.rate) : "");
   const [portionOn, setPortionOn] = useState(item?.portion !== undefined);
   const [portionLabel, setPortionLabel] = useState(item?.portion?.label ?? "");
   const [perUnitDraft, setPerUnitDraft] = useState(item?.portion ? String(item.portion.perUnit) : "");
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   const showPrice = mode !== "builtin";
-  const price = showPrice ? parseDigits(priceDraft) : (item?.price ?? 0);
+  const dollars = unitChoice === "usd" ? cleanUsdAmount(typedNumber(priceDraft)) : null;
+  const typedRate = cleanUsdRate(typedNumber(rateDraft));
+  const usedRate = typedRate ?? usdRate?.rate ?? null;
+  const price = !showPrice
+    ? (item?.price ?? 0)
+    : unitChoice === "usd"
+      ? dollars !== null && usedRate !== null
+        ? usdToToman(dollars, usedRate)
+        : 0
+      : parseMoney(priceDraft, unitChoice);
+  const hint = showPrice ? moneyHint(priceDraft, unitChoice, price) : null;
+  const unitLabel = MONEY_UNITS.find((entry) => entry.id === unitChoice)?.label ?? "تومان";
   const draft: ItemDraft = {
     name: name.trim(),
     category,
@@ -65,24 +96,39 @@ export function ItemForm({
   };
   // Same rules the store applies, so the button is only enabled for input it will accept.
   const checked = cleanCustomItem({ id: "custom-check", ...draft });
-  const valid = checked !== null && (portionOn ? checked.portion !== undefined : true);
+  // A bare number in a name or unit box is a mistake (e.g. the count typed as the consumption unit).
+  const wordsOk = hasLetter(draft.name) && hasLetter(draft.unit) && (!portionOn || hasLetter(portionLabel.trim()));
+  const valid = checked !== null && wordsOk && (portionOn ? checked.portion !== undefined : true);
 
   const reason = !draft.name
     ? "اسم جنس را بنویس."
-    : !draft.unit
-      ? "واحد خرید را بنویس، مثلاً کیلوگرم یا بسته."
-      : showPrice && !(price > 0 && price <= MAX_ITEM_PRICE)
-        ? "قیمت هر واحد را به تومان وارد کن."
-        : portionOn && !checked?.portion
-          ? "واحد مصرف و اینکه چند تا از آن در هر واحد خرید است را وارد کن."
-          : null;
+    : !hasLetter(draft.name)
+      ? "اسم جنس باید حروف داشته باشد، نه فقط عدد."
+      : !draft.unit
+        ? "واحد خرید را بنویس، مثلاً کیلوگرم یا بسته."
+        : !hasLetter(draft.unit)
+          ? "واحد خرید باید اسم باشد، مثل عدد، کیلوگرم یا بسته. قیمت را در کادر قیمت بنویس."
+          : showPrice && unitChoice === "usd" && usedRate === null
+            ? "نرخ دلار را وارد کن."
+            : showPrice && !priceInRange(price)
+              ? "قیمت هر واحد را وارد کن."
+            : portionOn && portionLabel.trim() && !hasLetter(portionLabel)
+              ? "واحد مصرف باید اسم باشد، مثل عدد یا گرم. تعدادش را در کادر «چند ... در هر ...» بنویس."
+              : portionOn && !checked?.portion
+                ? "واحد مصرف و اینکه چند تا از آن در هر واحد خرید است را وارد کن."
+                : null;
 
   return (
     <form
       className="mt-3 flex flex-col gap-3 rounded-xl bg-bg p-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) onSave(draft);
+        if (!valid) return;
+        onSave(draft, {
+          usd: unitChoice === "usd" ? dollars : null,
+          // The rate is shared by every dollar item, so only a rate that differs from the one in use is sent.
+          rate: unitChoice === "usd" && typedRate !== null && typedRate !== usdRate?.rate ? typedRate : null,
+        });
       }}
     >
       <label htmlFor={`${id}-name`} className={labelClass}>
@@ -135,20 +181,55 @@ export function ItemForm({
           <label htmlFor={`${id}-price`} className={labelClass}>
             قیمت هر {draft.unit || "واحد"}
           </label>
+          <MoneyUnitPicker value={unitChoice} onChange={setUnitChoice} />
           <span className={fieldClass}>
             <input
               id={`${id}-price`}
-              inputMode="numeric"
+              inputMode={unitChoice === "toman" ? "numeric" : "decimal"}
               className={`${inputClass} tabular-nums`}
               value={priceDraft}
               placeholder="۰"
               onChange={(event) => setPriceDraft(event.target.value)}
             />
-            <span className="shrink-0 text-sm text-muted">تومان</span>
+            <span className="shrink-0 text-sm text-muted">{unitLabel}</span>
           </span>
+          {unitChoice === "usd" ? (
+            <>
+              <label htmlFor={`${id}-rate`} className={labelClass}>
+                نرخ دلار {usdRate ? (usdRate.source === "manual" ? "· دستی" : "· از فید") : "· هنوز نرخی نیست"}
+              </label>
+              <span className={fieldClass}>
+                <input
+                  id={`${id}-rate`}
+                  inputMode="numeric"
+                  className={`${inputClass} tabular-nums`}
+                  value={rateDraft}
+                  placeholder="مثلاً ۱۸۰۰۰۰"
+                  onChange={(event) => setRateDraft(event.target.value)}
+                />
+                <span className="shrink-0 text-sm text-muted">تومان</span>
+              </span>
+              <p className="text-xs leading-5 text-muted">این نرخ برای همهٔ اقلام دلاری یکی است.</p>
+            </>
+          ) : null}
           <p className="text-xs leading-5 text-muted tabular-nums">
-            {price > 0 ? `${formatWords(price)} تومان` : "مبلغ را به تومان وارد کن"}
+            {price > 0
+              ? unitChoice === "usd" && dollars !== null
+                ? `${formatDecimal(dollars, 2)} دلار ≈ ${formatWords(price)} تومان`
+                : `${formatWords(price)} تومان`
+              : unitChoice === "usd"
+                ? "مبلغ دلاری و نرخ دلار را وارد کن"
+                : "مبلغ را وارد کن"}
           </p>
+          {hint ? (
+            <button
+              type="button"
+              className="min-h-11 rounded-xl border border-primary/40 bg-primary-soft px-3 py-2 text-start text-xs font-bold leading-5 text-primary"
+              onClick={() => setUnitChoice(hint.switchTo)}
+            >
+              {hint.text}
+            </button>
+          ) : null}
         </>
       ) : (
         <p className="text-xs leading-5 text-muted">قیمت را با دکمه مداد کنار قیمت عوض کن.</p>

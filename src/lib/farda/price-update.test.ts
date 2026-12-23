@@ -29,6 +29,7 @@ import {
   mergePrices,
   parseJsonText,
   parseManualCsv,
+  parseNobitexUsdt,
   parseSources,
   planUpdate,
   priceFromDigikalaJson,
@@ -38,7 +39,7 @@ import {
 import { parsePriceFeed } from "./price-feed.ts";
 
 const NOW = new Date(2026, 10, 18, 12, 0, 0); // 18 Nov 2026, local time
-const previous = { asOf: "2026-11-14", prices: { milk: 140_000, eggs: 550_000, filimo: 308_000 } };
+const previous = { asOf: "2026-11-14", prices: { milk: 140_000, eggs: 550_000, "net-50": 308_000 } };
 
 describe("median", () => {
   it("handles odd, even and empty lists", () => {
@@ -51,8 +52,8 @@ describe("median", () => {
 
 describe("parseManualCsv", () => {
   it("reads rows, skips header, comments and blanks, accepts Persian digits and separators", () => {
-    const { prices, errors } = parseManualCsv("id,price,note\n# ماهانه\n\nfilimo,۳۱۰٬۰۰۰\nnamava,190٬000\r\nfiber, 280000 ,بهمن");
-    assert.deepEqual(prices, { filimo: 310_000, namava: 190_000, fiber: 280_000 });
+    const { prices, errors } = parseManualCsv("id,price,note\n# ماهانه\n\nnet-50,۳۱۰٬۰۰۰\ntdlte,190٬000\r\nfiber, 280000 ,بهمن");
+    assert.deepEqual(prices, { "net-50": 310_000, tdlte: 190_000, fiber: 280_000 });
     assert.deepEqual(errors, []);
   });
 
@@ -159,9 +160,12 @@ describe("planUpdate", () => {
   });
 
   it("builds a feed the app accepts, dated today, keeping untouched prices", () => {
-    const plan = planUpdate({ previous, manual: { filimo: 320_000 }, collected: { milk: 150_000 }, now: NOW });
+    const withRate = planUpdate({ previous: { ...previous, usd: 180_000 }, manual: { milk: 150_000 }, collected: {}, now: NOW });
+    assert.equal(withRate.feed?.usd, 180_000);
+    assert.equal(planUpdate({ previous, manual: { milk: 150_000 }, collected: {}, now: NOW }).feed?.usd, undefined);
+    const plan = planUpdate({ previous, manual: { "net-50": 320_000 }, collected: { milk: 150_000 }, now: NOW });
     assert.equal(plan.feed?.asOf, "2026-11-18");
-    assert.deepEqual(plan.feed?.items, { milk: 150_000, eggs: 550_000, filimo: 320_000 });
+    assert.deepEqual(plan.feed?.items, { milk: 150_000, eggs: 550_000, "net-50": 320_000 });
     assert.deepEqual(parsePriceFeed(plan.feed, NOW)?.prices, plan.feed?.items);
     assert.equal(plan.jumps.length, 0);
     assert.deepEqual(plan.warnings, []);
@@ -726,5 +730,79 @@ describe("torobPageSummary (shape copied from the real Torob page for the Laden 
     assert.equal(torobPageSummary("<html><body>nothing</body></html>"), null);
     assert.equal(torobPageSummary('<script id="__NEXT_DATA__">{broken</script>'), null);
     assert.equal(torobPageSummary('<script id="__NEXT_DATA__">{"props":{"pageProps":{}}}</script>'), null);
+  });
+});
+
+describe("dollar rate from Nobitex", () => {
+  const stats = (entry: Record<string, unknown>) => ({ status: "ok", stats: { "usdt-rls": entry } });
+
+  it("reads the latest price in rial and converts it to toman", () => {
+    assert.deepEqual(parseNobitexUsdt(stats({ latest: "1800500", bestBuy: "1, 799000", isClosed: false })), {
+      ok: true,
+      rial: 1_800_500,
+      toman: 180_050,
+      from: "latest",
+    });
+    assert.deepEqual(parseNobitexUsdt(stats({ latest: 1_800_000 })), { ok: true, rial: 1_800_000, toman: 180_000, from: "latest" });
+  });
+
+  it("falls back to the middle of best bid and ask", () => {
+    assert.deepEqual(parseNobitexUsdt(stats({ latest: "0", bestBuy: "1790000", bestSell: "1810000" })), {
+      ok: true,
+      rial: 1_800_000,
+      toman: 180_000,
+      from: "best bid/ask",
+    });
+    assert.equal(parseNobitexUsdt(stats({ bestBuy: "1790000" })).ok, false);
+  });
+
+  it("refuses anything that does not look right instead of guessing", () => {
+    assert.equal(parseNobitexUsdt(null).ok, false);
+    assert.equal(parseNobitexUsdt("x").ok, false);
+    assert.equal(parseNobitexUsdt({ status: "failed", message: "blocked" }).ok, false);
+    assert.equal(parseNobitexUsdt({ status: "ok", stats: {} }).ok, false);
+    assert.equal(parseNobitexUsdt(stats({ latest: "1800000", isClosed: true })).ok, false);
+    assert.equal(parseNobitexUsdt(stats({ latest: "-5" })).ok, false);
+    // A toman value read as rial, and a rial value read as toman, both fall outside the range.
+    assert.equal(parseNobitexUsdt(stats({ latest: "180" })).ok, false);
+    assert.equal(parseNobitexUsdt(stats({ latest: "900000000" })).ok, false);
+  });
+});
+
+describe("the dollar rate in the plan", () => {
+  it("accepts a usd row in the manual CSV, and rejects a bad one", () => {
+    const ok = parseManualCsv("id,price\nusd,۱۸۰٬۰۰۰\nmilk,150000");
+    assert.deepEqual(ok, { prices: { milk: 150_000 }, errors: [], usd: 180_000 });
+    assert.equal(parseManualCsv("milk,1").usd, undefined);
+    assert.equal(parseManualCsv("usd,abc").errors.length, 1);
+    assert.equal(parseManualCsv("usd,abc").usd, undefined);
+  });
+
+  it("manual beats fetched beats the rate already in the feed", () => {
+    const base = { previous: { ...previous, usd: 170_000 }, manual: {}, collected: {}, now: NOW };
+    assert.equal(planUpdate({ ...base, manualUsd: 190_000, collectedUsd: 180_000 }).feed?.usd, 190_000);
+    assert.equal(planUpdate({ ...base, collectedUsd: 180_000 }).feed?.usd, 180_000);
+    assert.equal(planUpdate({ ...base, manual: { milk: 150_000 } }).feed?.usd, 170_000);
+  });
+
+  it("writes a feed when only the rate changed, and lists it as a change with its origin", () => {
+    const plan = planUpdate({ previous: { ...previous, usd: 170_000 }, manual: {}, collected: {}, collectedUsd: 175_000, now: NOW });
+    assert.deepEqual(plan.changes.map((c) => [c.id, c.before, c.after]), [["usd", 170_000, 175_000]]);
+    assert.equal(plan.origin.usd, "source");
+    assert.deepEqual(parsePriceFeed(plan.feed, NOW)?.usd, 175_000);
+    // Same rate again: nothing to write.
+    assert.equal(planUpdate({ previous: { ...previous, usd: 175_000 }, manual: {}, collected: {}, collectedUsd: 175_000, now: NOW }).feed, null);
+  });
+
+  it("flags a rate that jumped more than the guard allows", () => {
+    const plan = planUpdate({ previous: { ...previous, usd: 170_000 }, manual: {}, collected: {}, collectedUsd: 340_000, now: NOW });
+    assert.deepEqual(plan.jumps.map((c) => c.id), ["usd"]);
+  });
+
+  it("starts the rate when the feed had none, and leaves a feed without any rate alone", () => {
+    const first = planUpdate({ previous, manual: {}, collected: {}, collectedUsd: 180_000, now: NOW });
+    assert.equal(first.changes[0].before, null);
+    assert.equal(first.feed?.usd, 180_000);
+    assert.equal("usd" in (planUpdate({ previous, manual: { milk: 1_000 }, collected: {}, now: NOW }).feed ?? {}), false);
   });
 });

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   WEEKDAY_LETTERS,
   monthDaysOfKey,
@@ -9,14 +9,267 @@ import {
   weekdayOf,
   type DayKey,
 } from "@/lib/farda/calendar";
-import { formatDayLabel, formatNumber, monthLabelFromKey } from "@/lib/farda/format";
+import { formatCompact, formatDayLabel, formatDecimal, formatNumber, monthLabelFromKey, parseDecimal } from "@/lib/farda/format";
 import { monthBudgets } from "@/lib/farda/budget";
-import { qtyOn, scheduledDays, toggleDay } from "@/lib/farda/schedule";
-import { useMonthPool, usePlan, useVisibleItems } from "@/lib/farda/store";
+import { priceOf, type CatalogItem } from "@/lib/farda/catalog";
+import { groupItems } from "@/lib/farda/category-groups";
+import { buildOneOff, type OneOffUse } from "@/lib/farda/one-off";
+import { splitDayUse } from "@/lib/farda/day-plan";
+import { scheduledDays, toggleDay, type Schedule } from "@/lib/farda/schedule";
+import { useEffectiveOverrides, useMonthPool, usePlan, useVisibleItems } from "@/lib/farda/store";
 import { DayBudgetCard } from "./day-budget-card";
+import { CATEGORY_COLORS } from "./item-picker";
 import { Card } from "./ui";
 
 const MAX_DOTS = 3;
+
+/** An amount used on one day for an item that has no repeat schedule. */
+function OneOffForm({
+  item,
+  day,
+  price,
+  onSave,
+  onCancel,
+}: {
+  item: CatalogItem;
+  day: DayKey;
+  price: number;
+  onSave: (qty: number) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState("");
+  const portion = item.portion;
+  const parsed: number | null = parseDecimal(text);
+  const qty = text.trim() === "" || parsed === null ? Number.NaN : parsed;
+  const use = buildOneOff(item, { day, qty }, "preview");
+  if (!portion) return null;
+  const units = use ? use.qty / portion.perUnit : 0;
+  const inputId = `oneoff-${item.id}`;
+  return (
+    <form
+      className="mt-2 flex flex-col gap-2 rounded-xl bg-bg p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (use) onSave(use.qty);
+      }}
+    >
+      <label htmlFor={inputId} className="text-sm text-muted">
+        چقدر مصرف کردی؟
+      </label>
+      <span className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-primary">
+        <input
+          id={inputId}
+          autoFocus
+          inputMode="decimal"
+          placeholder="۰"
+          className="min-h-11 w-full min-w-0 bg-transparent py-2 text-base text-ink tabular-nums outline-none"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <span className="shrink-0 text-sm text-muted">{portion.label}</span>
+      </span>
+      <p className="text-xs leading-5 text-muted tabular-nums" aria-live="polite">
+        {use
+          ? `حدود ${formatDecimal(units, 2)} ${item.unit} ≈ ${formatCompact(Math.round(units * price))}. فقط برای همین روز ثبت می‌شود و به نیاز این ماه اضافه می‌شود.`
+          : `مقدار را به ${portion.label} وارد کن.`}
+      </p>
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={!use}
+          className="min-h-11 flex-1 rounded-xl bg-primary text-sm font-bold text-on-primary disabled:opacity-40"
+        >
+          ثبت مصرف
+        </button>
+        <button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold">
+          انصراف
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * What is used on one day. Only what is planned for that day (scheduled items and amounts already logged for it)
+ * is listed. Everything else sits behind "did you use something else?", split by category: a scheduled item
+ * can be added for this day, any other item gets an amount.
+ */
+function PlannedUseCard({
+  items,
+  schedules,
+  days,
+  selected,
+  oneOffs,
+  priceFor,
+  onToggle,
+  onAddOneOff,
+  onRemoveOneOff,
+  onOpenBasket,
+}: {
+  items: CatalogItem[];
+  schedules: Record<string, Schedule>;
+  days: DayKey[];
+  selected: DayKey;
+  oneOffs: OneOffUse[];
+  priceFor: (item: CatalogItem) => number;
+  onToggle: (id: string, schedule: Schedule) => void;
+  onAddOneOff: (itemId: string, qty: number) => void;
+  onRemoveOneOff: (id: string) => void;
+  onOpenBasket: () => void;
+}) {
+  const [showOthers, setShowOthers] = useState(false);
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const day = splitDayUse(items, schedules, days, selected, oneOffs);
+  const { planned, others, unscheduled } = day;
+  const hasSchedules = planned.length > 0 || others.length > 0;
+  const nothingPlanned = planned.length === 0 && day.oneOffs.length === 0;
+  const otherById = new Map(others.map((row) => [row.item.id, row]));
+  const groups = groupItems([...others.map((row) => row.item), ...unscheduled]);
+  const optionCount = others.length + unscheduled.length;
+
+  return (
+    <Card>
+      <h3 className="text-sm font-bold">مصرف برنامه‌ریزی‌شده {formatDayLabel(selected)}</h3>
+
+      {!hasSchedules ? (
+        <>
+          <p className="mt-2 text-sm leading-6 text-muted">
+            هنوز برای هیچ جنسی برنامه تکرار نگذاشتی. مثلاً بگو تخم‌مرغ شنبه، یکشنبه و چهارشنبه مصرف می‌شود تا اینجا
+            روز به روز ببینی چه چیزی قرار است مصرف شود.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenBasket}
+            className="mt-3 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
+          >
+            رفتن به سبد
+          </button>
+        </>
+      ) : nothingPlanned ? (
+        <p className="mt-2 text-sm leading-6 text-muted">برای این روز مصرف برنامه‌ریزی‌شده‌ای نداری.</p>
+      ) : null}
+
+      {!nothingPlanned ? (
+        <ul className="mt-2 flex flex-col">
+          {planned.map((row) => (
+            <li key={row.item.id} className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0">
+              <div className="min-w-0">
+                <p className="min-w-0 break-words text-sm font-bold">{row.item.name}</p>
+                <p className="text-xs text-muted tabular-nums">
+                  {formatNumber(row.qty)} {row.item.portion?.label}
+                  {row.extra ? " · یک‌باره" : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggle(row.item.id, row.schedule)}
+                className="min-h-11 shrink-0 rounded-xl border border-line bg-bg px-3 text-xs font-bold"
+              >
+                این روز نباشد
+              </button>
+            </li>
+          ))}
+          {day.oneOffs.map(({ use, item }) => (
+            <li key={use.id} className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0">
+              <div className="min-w-0">
+                <p className="min-w-0 break-words text-sm font-bold">{item.name}</p>
+                <p className="text-xs text-muted tabular-nums">
+                  {formatNumber(use.qty)} {item.portion?.label} · یک‌باره
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRemoveOneOff(use.id)}
+                className="min-h-11 shrink-0 rounded-xl border border-line bg-bg px-3 text-xs font-bold"
+              >
+                این روز نباشد
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {optionCount > 0 ? (
+        <div className="mt-2 border-t border-line pt-2">
+          <button
+            type="button"
+            aria-expanded={showOthers}
+            onClick={() => setShowOthers((open) => !open)}
+            className="flex min-h-11 w-full items-center justify-between gap-3 text-start text-sm font-bold text-primary"
+          >
+            <span>
+              مورد دیگری هم مصرف کردی؟ <span className="tabular-nums">({formatNumber(optionCount)})</span>
+            </span>
+            <ChevronDown className={`size-5 shrink-0 transition-transform ${showOthers ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+          {showOthers ? (
+            <div className="flex flex-col gap-3">
+              <p className="text-xs leading-5 text-muted">
+                اگر این روز چیز دیگری هم مصرف کردی، اضافه‌اش کن. فقط همین روز عوض می‌شود.
+              </p>
+              {groups.map((group) => {
+                const colors = CATEGORY_COLORS[group.id];
+                return (
+                  <section key={group.id}>
+                    <h4 className="flex items-center gap-2 text-xs font-bold" style={{ color: colors.solid }}>
+                      <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: colors.solid }} />
+                      {group.label}
+                    </h4>
+                    <ul className="mt-1 flex flex-col">
+                      {group.items.map((item) => {
+                        const row = otherById.get(item.id);
+                        return (
+                          <li key={item.id} className="border-b border-line py-2 last:border-b-0">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="min-w-0 break-words text-sm font-bold text-muted">{item.name}</p>
+                                <p className="text-xs text-muted tabular-nums">
+                                  {row
+                                    ? `${row.skipped ? "برای این روز حذف شده · " : ""}${formatNumber(row.qty)} ${item.portion?.label}`
+                                    : "برنامه تکرار ندارد"}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                aria-expanded={row ? undefined : addingId === item.id}
+                                onClick={() => (row ? onToggle(item.id, row.schedule) : setAddingId(addingId === item.id ? null : item.id))}
+                                className="min-h-11 shrink-0 rounded-xl border border-primary px-3 text-xs font-bold text-primary"
+                              >
+                                {row?.skipped ? "برگردان" : "این را هم اضافه کن"}
+                              </button>
+                            </div>
+                            {!row && addingId === item.id ? (
+                              <OneOffForm
+                                item={item}
+                                day={selected}
+                                price={priceFor(item)}
+                                onSave={(qty) => {
+                                  onAddOneOff(item.id, qty);
+                                  setAddingId(null);
+                                }}
+                                onCancel={() => setAddingId(null)}
+                              />
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hasSchedules || optionCount > 0 ? (
+        <p className="mt-2 text-xs leading-5 text-muted">
+          تغییر یک روز فقط همان روز را عوض می‌کند و جمع سبد این ماه را به‌روز می‌کند.
+        </p>
+      ) : null}
+    </Card>
+  );
+}
 
 /** Month view of what is planned to be consumed each day, with per-day skip / add. */
 export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
@@ -27,16 +280,25 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
   const addExpense = usePlan((s) => s.addExpense);
   const updateExpense = usePlan((s) => s.updateExpense);
   const removeExpense = usePlan((s) => s.removeExpense);
+  const oneOffs = usePlan((s) => s.oneOffs);
+  const addOneOff = usePlan((s) => s.addOneOff);
+  const removeOneOff = usePlan((s) => s.removeOneOff);
+  const overrides = useEffectiveOverrides();
+  const feedPrices = usePlan((s) => s.feed?.prices);
   const { left: pool } = useMonthPool();
   const [today] = useState(() => todayKey());
   const [monthKey, setMonthKey] = useState(() => monthKeyOf(today));
   const [picked, setPicked] = useState<DayKey>(today);
 
   const days = useMemo(() => monthDaysOfKey(monthKey), [monthKey]);
-  const items = allItems.filter((item) => schedules[item.id] && item.portion);
   const selected = days.includes(picked) ? picked : days[0];
 
-  // For each day, which scheduled items are consumed on it.
+  const monthOneOffs = useMemo(
+    () => oneOffs.filter((use) => use.day >= days[0] && use.day <= days[days.length - 1]),
+    [oneOffs, days],
+  );
+
+  // For each day, how many items are consumed on it: scheduled ones and amounts logged for that day.
   const perDay = useMemo(() => {
     const map = new Map<DayKey, number>();
     for (const item of allItems) {
@@ -44,8 +306,9 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
       if (!schedule || !item.portion) continue;
       for (const day of scheduledDays(schedule, days)) map.set(day, (map.get(day) ?? 0) + 1);
     }
+    for (const use of monthOneOffs) map.set(use.day, (map.get(use.day) ?? 0) + 1);
     return map;
-  }, [schedules, allItems, days]);
+  }, [schedules, allItems, days, monthOneOffs]);
 
   // Day keys are ISO strings, so a plain string comparison finds this month's expenses.
   const monthExpenses = useMemo(
@@ -151,62 +414,19 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
         onRemove={removeExpense}
       />
 
-      <Card>
-        <h3 className="text-sm font-bold">مصرف برنامه‌ریزی‌شده {formatDayLabel(selected)}</h3>
-        {items.length === 0 ? (
-          <>
-            <p className="mt-2 text-sm leading-6 text-muted">
-              هنوز برای هیچ جنسی برنامه تکرار نگذاشتی. مثلاً بگو تخم‌مرغ شنبه، یکشنبه و چهارشنبه مصرف می‌شود تا اینجا
-              روز به روز ببینی چه چیزی قرار است مصرف شود.
-            </p>
-            <button
-              type="button"
-              onClick={onOpenBasket}
-              className="mt-3 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
-            >
-              رفتن به سبد
-            </button>
-          </>
-        ) : (
-          <>
-            <ul className="mt-2 flex flex-col">
-              {items.map((item) => {
-                const schedule = schedules[item.id];
-                const occurs = scheduledDays(schedule, days).includes(selected);
-                const skipped = schedule.skips?.includes(selected) === true;
-                const extra = occurs && schedule.extras?.includes(selected) === true;
-                return (
-                  <li
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0"
-                  >
-                    <div className="min-w-0">
-                      <p className={`text-sm font-bold ${occurs ? "" : "text-muted"}`}>{item.name}</p>
-                      <p className="text-xs text-muted tabular-nums">
-                        {occurs
-                          ? `${formatNumber(qtyOn(schedule, selected))} ${item.portion?.label}${extra ? " · یک‌باره" : ""}`
-                          : skipped
-                            ? "برای این روز حذف شده"
-                            : "این روز نیست"}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSchedule(item.id, toggleDay(schedule, selected, days))}
-                      className="min-h-11 shrink-0 rounded-xl border border-line bg-bg px-3 text-xs font-bold"
-                    >
-                      {occurs ? "این روز نباشد" : "این روز هم باشد"}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-2 text-xs leading-5 text-muted">
-              تغییر یک روز فقط همان روز را عوض می‌کند و جمع سبد این ماه را به‌روز می‌کند.
-            </p>
-          </>
-        )}
-      </Card>
+      <PlannedUseCard
+        key={selected}
+        items={allItems}
+        schedules={schedules}
+        days={days}
+        selected={selected}
+        oneOffs={monthOneOffs}
+        priceFor={(item) => priceOf(item, overrides, feedPrices)}
+        onToggle={(id, schedule) => setSchedule(id, toggleDay(schedule, selected, days))}
+        onAddOneOff={(itemId, qty) => addOneOff({ itemId, day: selected, qty })}
+        onRemoveOneOff={removeOneOff}
+        onOpenBasket={onOpenBasket}
+      />
     </div>
   );
 }

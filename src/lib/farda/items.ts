@@ -7,6 +7,17 @@ export const MAX_NAME_LENGTH = 40;
 export const MAX_UNIT_LENGTH = 20;
 export const MAX_PORTION_LABEL_LENGTH = 12;
 export const MAX_PORTIONS_PER_UNIT = 100_000;
+/** A price under this (toman) is almost always "35" typed for 35 thousand. */
+export const LOW_PRICE_TOMAN = 1_000;
+
+/**
+ * A name, a unit or a consumption unit has to hold at least one letter. A bare "1" or "۱۰" is a number
+ * typed in the wrong box (for example the count typed as the consumption unit) and would show up as
+ * "۱۸۰ 1 در این ماه" in the basket.
+ */
+export function hasLetter(text: string): boolean {
+  return /\p{L}/u.test(text);
+}
 
 /** Changes to a built-in item. `portion: null` means the consumption unit was removed. */
 export type ItemEdit = {
