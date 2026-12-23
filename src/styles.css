@@ -151,6 +151,16 @@
     animation-delay: 120ms;
   }
 
+  .view-enter {
+    animation: view-in 180ms ease-out;
+  }
+
+  @keyframes view-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   .skeleton {
     background: var(--color-line);
     animation: pulse-soft 1.2s ease-in-out infinite;
