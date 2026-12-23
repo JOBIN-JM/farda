@@ -186,10 +186,74 @@ export function Stepper({
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-card border border-line bg-surface p-4 ${className}`}>{children}</section>
+    <section className={`card-surface rounded-card border border-line bg-surface p-4 ${className}`}>{children}</section>
   );
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="text-base font-bold text-ink">{children}</h2>;
+  return <h2 className="text-title font-bold text-ink">{children}</h2>;
+}
+
+/** A large amount with a small muted unit. */
+export function Money({
+  value,
+  size = "figure",
+  unit = "تومان",
+}: {
+  value: number;
+  size?: "hero" | "figure";
+  unit?: string;
+}) {
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-1 tabular-nums">
+      <span className={`${size === "hero" ? "text-hero" : "text-figure"} font-extrabold`}>
+        {formatNumber(value)}
+      </span>
+      <span className="text-label font-medium text-muted">{unit}</span>
+    </span>
+  );
+}
+
+/** A change pill. Red stays reserved for danger, so a rise is amber and a fall is the brand colour. */
+export function Delta({ value, children }: { value: number; children: ReactNode }) {
+  const tone =
+    value > 0
+      ? "bg-(--cat-protein-soft) text-(--cat-protein-solid)"
+      : value < 0
+        ? "bg-primary-soft text-primary"
+        : "bg-bg text-muted";
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-label font-bold tabular-nums ${tone}`}>
+      {value === 0 ? null : <span aria-hidden>{value > 0 ? "▲" : "▼"}</span>}
+      <span className="sr-only">{value > 0 ? "افزایش" : value < 0 ? "کاهش" : "بدون تغییر"}</span>
+      {children}
+    </span>
+  );
+}
+
+/** Label, figure and an optional change. */
+export function Stat({ label, value, delta }: { label: string; value: ReactNode; delta?: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-label text-muted">{label}</p>
+      <div className="mt-1 text-figure font-extrabold tabular-nums">{value}</div>
+      {delta ? <div className="mt-1">{delta}</div> : null}
+    </div>
+  );
+}
+
+export function EmptyState({ icon, text, action }: { icon: ReactNode; text: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 py-6 text-center">
+      <span className="rounded-full bg-primary-soft p-3 text-primary" aria-hidden>
+        {icon}
+      </span>
+      <p className="text-sm text-muted">{text}</p>
+      {action}
+    </div>
+  );
+}
+
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div aria-hidden className={`skeleton rounded-xl ${className}`} />;
 }
