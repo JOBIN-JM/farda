@@ -1,3 +1,4 @@
+import { CalendarCheck, CalendarPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
@@ -27,7 +28,7 @@ import { scheduledDays, toggleDay, type Schedule } from "@/lib/farda/schedule";
 import { useEffectiveOverrides, useMonthPool, usePlan, useVisibleItems } from "@/lib/farda/store";
 import { DayBudgetCard } from "./day-budget-card";
 import { CATEGORY_COLORS } from "./item-picker";
-import { Card, Stat } from "./ui";
+import { Card, Stat, EmptyState } from "./ui";
 
 const MAX_DOTS = 3;
 
@@ -157,23 +158,24 @@ function PlannedUseCard({
       <h3 className="text-sm font-bold">مصرف برنامه‌ریزی‌شده {formatDayLabel(selected)}</h3>
 
       {!hasSchedules ? (
-        <>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            هنوز برای هیچ جنسی برنامه تکرار نگذاشتی. مثلاً بگو تخم‌مرغ شنبه، یکشنبه و چهارشنبه مصرف
-            می‌شود تا اینجا روز به روز ببینی چه چیزی قرار است مصرف شود.
-          </p>
-          <button
-            type="button"
-            onClick={onOpenBasket}
-            className="mt-3 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
-          >
-            رفتن به سبد
-          </button>
-        </>
+        <EmptyState
+          icon={<CalendarPlus className="size-6" />}
+          text="هنوز برای هیچ جنسی برنامه تکرار نگذاشتی. مثلاً بگو تخم‌مرغ شنبه، یکشنبه و چهارشنبه مصرف می‌شود تا اینجا روز به روز ببینی چه چیزی قرار است مصرف شود."
+          action={
+            <button
+              type="button"
+              onClick={onOpenBasket}
+              className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
+            >
+              رفتن به سبد
+            </button>
+          }
+        />
       ) : nothingPlanned ? (
-        <p className="mt-2 text-sm leading-6 text-muted">
-          برای این روز مصرف برنامه‌ریزی‌شده‌ای نداری.
-        </p>
+        <EmptyState
+          icon={<CalendarCheck className="size-6" />}
+          text="برای این روز مصرف برنامه‌ریزی‌شده‌ای نداری."
+        />
       ) : null}
 
       {!nothingPlanned ? (

@@ -1,3 +1,4 @@
+import { Target } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   formatCompact,
@@ -12,7 +13,7 @@ import type { DayKey } from "@/lib/farda/calendar";
 import { todayKey } from "@/lib/farda/calendar";
 import { TodayCard } from "./today-card";
 import { Help, Sheet } from "./sheet";
-import { Card, Delta, MoneyField, Skeleton, Stat } from "./ui";
+import { Card, Delta, MoneyField, Skeleton, Stat, EmptyState } from "./ui";
 import { useCountUp } from "./use-count-up";
 
 export function HomeView({
@@ -175,16 +176,19 @@ export function HomeView({
       ) : (
         <Card>
           <h2 className="text-lg font-bold">هنوز هدفی نداری</h2>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            یک خرید بگذار تا به‌جای قیمت امروز، قیمت روز خرید را قسط کنیم.
-          </p>
-          <button
-            type="button"
-            className="mt-4 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
-            onClick={onOpenGoal}
-          >
-            تعریف هدف خرید
-          </button>
+          <EmptyState
+            icon={<Target className="size-6" />}
+            text="یک خرید بگذار تا به‌جای قیمت امروز، قیمت روز خرید را قسط کنیم."
+            action={
+              <button
+                type="button"
+                className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
+                onClick={onOpenGoal}
+              >
+                تعریف هدف خرید
+              </button>
+            }
+          />
         </Card>
       )}
 

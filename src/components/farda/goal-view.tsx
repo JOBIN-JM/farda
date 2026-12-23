@@ -1,3 +1,4 @@
+import { Target } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   Area,
@@ -12,7 +13,7 @@ import { GOAL_PRESETS, INFLATION_PRESETS } from "@/lib/farda/catalog";
 import { formatCompact, formatDecimal, formatPercent, formatToman } from "@/lib/farda/format";
 import { HORIZON_MONTHS, futurePrice, savingsPlan } from "@/lib/farda/money";
 import { usePlan } from "@/lib/farda/store";
-import { Card, MoneyField, PercentField } from "./ui";
+import { Card, MoneyField, PercentField, EmptyState } from "./ui";
 import { useCountUp } from "./use-count-up";
 
 export function GoalView() {
@@ -61,7 +62,7 @@ export function GoalView() {
     return (
       <Card>
         <h2 className="text-lg font-bold">هدفی نمانده</h2>
-        <p className="mt-2 text-sm leading-6 text-muted">یکی از خریدهای زیر را اضافه کن.</p>
+        <EmptyState icon={<Target className="size-6" />} text="یکی از خریدهای زیر را اضافه کن." />
         <PresetRow disabled={false} onAdd={addGoal} />
       </Card>
     );
@@ -377,14 +378,14 @@ function PresetRow({
   onAdd: (draft: { name: string; price: number; annualInflation: number }) => void;
 }) {
   return (
-    <div className="mt-3 flex flex-wrap gap-2">
+    <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
       {GOAL_PRESETS.map((preset) => (
         <button
           key={preset.name}
           type="button"
           disabled={disabled}
           onClick={() => onAdd(preset)}
-          className="min-h-11 rounded-full border border-line bg-bg px-4 text-sm font-bold disabled:opacity-40"
+          className="min-h-11 shrink-0 rounded-full border border-line bg-bg px-4 text-sm font-bold disabled:opacity-40"
         >
           {preset.name}
         </button>

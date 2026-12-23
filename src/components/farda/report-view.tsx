@@ -1,3 +1,4 @@
+import { CalendarDays, ReceiptText, ShoppingBasket, Target } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   Bar,
@@ -22,7 +23,7 @@ import {
 import { averageSpend, lineTotal, monthRows } from "@/lib/farda/history";
 import { futurePrice, savingsPlan } from "@/lib/farda/money";
 import { useEffectiveOverrides, useMonthlyQty, usePlan, useVisibleItems } from "@/lib/farda/store";
-import { Card, Delta, Stat } from "./ui";
+import { Card, Delta, Stat, EmptyState } from "./ui";
 
 const HORIZONS = [6, 12, 18] as const;
 /** Chart ranges in months; 0 means every month. */
@@ -243,7 +244,7 @@ export function ReportView() {
           به‌روز می‌شود و وقتی ماه تمام شد ثابت می‌ماند.
         </p>
         {rows.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">هنوز ماهی ثبت نشده.</p>
+          <EmptyState icon={<CalendarDays className="size-6" />} text="هنوز ماهی ثبت نشده." />
         ) : (
           <div className="mt-3">
             <div className="sticky top-16 z-[1] flex justify-between border-b border-line bg-surface py-2 text-label font-bold text-muted">
@@ -303,7 +304,10 @@ export function ReportView() {
           فقط جمع دارند.
         </p>
         {detailRows.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">هنوز ماهی با جزئیات سبد ثبت نشده.</p>
+          <EmptyState
+            icon={<ReceiptText className="size-6" />}
+            text="هنوز ماهی با جزئیات سبد ثبت نشده."
+          />
         ) : (
           <ul className="mt-3 flex flex-col gap-2">
             {detailRows.map((row) => {
@@ -369,7 +373,10 @@ export function ReportView() {
       <Card>
         <h3 className="text-sm font-bold">سبد به تفکیک</h3>
         {categories.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">هنوز مقداری برای سبد نگذاشتی.</p>
+          <EmptyState
+            icon={<ShoppingBasket className="size-6" />}
+            text="هنوز مقداری برای سبد نگذاشتی."
+          />
         ) : (
           <ul className="mt-4 flex flex-col gap-3">
             {categories.map((category) => (
@@ -438,7 +445,7 @@ export function ReportView() {
       <Card>
         <h3 className="text-sm font-bold">پس‌انداز هدف‌ها</h3>
         {goals.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">هدفی تعریف نشده.</p>
+          <EmptyState icon={<Target className="size-6" />} text="هدفی تعریف نشده." />
         ) : (
           <ul className="mt-3 flex flex-col gap-3">
             {goals.map((goal) => {
