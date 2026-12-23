@@ -9,17 +9,25 @@ import {
   weekdayOf,
   type DayKey,
 } from "@/lib/farda/calendar";
-import { formatCompact, formatDayLabel, formatDecimal, formatNumber, monthLabelFromKey, parseDecimal } from "@/lib/farda/format";
+import {
+  formatCompact,
+  formatDayLabel,
+  formatDecimal,
+  formatNumber,
+  monthLabelFromKey,
+  parseDecimal,
+} from "@/lib/farda/format";
 import { monthBudgets } from "@/lib/farda/budget";
 import { priceOf, type CatalogItem } from "@/lib/farda/catalog";
 import { groupItems } from "@/lib/farda/category-groups";
 import { buildOneOff, type OneOffUse } from "@/lib/farda/one-off";
+import { calendarSummary } from "@/lib/farda/calendar-summary";
 import { splitDayUse } from "@/lib/farda/day-plan";
 import { scheduledDays, toggleDay, type Schedule } from "@/lib/farda/schedule";
 import { useEffectiveOverrides, useMonthPool, usePlan, useVisibleItems } from "@/lib/farda/store";
 import { DayBudgetCard } from "./day-budget-card";
 import { CATEGORY_COLORS } from "./item-picker";
-import { Card } from "./ui";
+import { Card, Stat } from "./ui";
 
 const MAX_DOTS = 3;
 
@@ -81,7 +89,11 @@ function OneOffForm({
         >
           ثبت مصرف
         </button>
-        <button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold"
+        >
           انصراف
         </button>
       </div>
@@ -126,6 +138,19 @@ function PlannedUseCard({
   const otherById = new Map(others.map((row) => [row.item.id, row]));
   const groups = groupItems([...others.map((row) => row.item), ...unscheduled]);
   const optionCount = others.length + unscheduled.length;
+  const dot = (item: CatalogItem) => (
+    <span
+      aria-hidden="true"
+      className="size-2 shrink-0 rounded-full"
+      style={{ backgroundColor: CATEGORY_COLORS[item.category].solid }}
+    />
+  );
+  const cost = (item: CatalogItem, qty: number) =>
+    item.portion ? (
+      <span className="ms-auto shrink-0 text-sm font-bold tabular-nums">
+        {formatCompact(Math.round((qty / item.portion.perUnit) * priceFor(item)))}
+      </span>
+    ) : null;
 
   return (
     <Card>
@@ -134,8 +159,8 @@ function PlannedUseCard({
       {!hasSchedules ? (
         <>
           <p className="mt-2 text-sm leading-6 text-muted">
-            هنوز برای هیچ جنسی برنامه تکرار نگذاشتی. مثلاً بگو تخم‌مرغ شنبه، یکشنبه و چهارشنبه مصرف می‌شود تا اینجا
-            روز به روز ببینی چه چیزی قرار است مصرف شود.
+            هنوز برای هیچ جنسی برنامه تکرار نگذاشتی. مثلاً بگو تخم‌مرغ شنبه، یکشنبه و چهارشنبه مصرف
+            می‌شود تا اینجا روز به روز ببینی چه چیزی قرار است مصرف شود.
           </p>
           <button
             type="button"
@@ -146,20 +171,27 @@ function PlannedUseCard({
           </button>
         </>
       ) : nothingPlanned ? (
-        <p className="mt-2 text-sm leading-6 text-muted">برای این روز مصرف برنامه‌ریزی‌شده‌ای نداری.</p>
+        <p className="mt-2 text-sm leading-6 text-muted">
+          برای این روز مصرف برنامه‌ریزی‌شده‌ای نداری.
+        </p>
       ) : null}
 
       {!nothingPlanned ? (
         <ul className="mt-2 flex flex-col">
           {planned.map((row) => (
-            <li key={row.item.id} className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0">
-              <div className="min-w-0">
+            <li
+              key={row.item.id}
+              className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0"
+            >
+              {dot(row.item)}
+              <div className="min-w-0 flex-1">
                 <p className="min-w-0 break-words text-sm font-bold">{row.item.name}</p>
                 <p className="text-xs text-muted tabular-nums">
                   {formatNumber(row.qty)} {row.item.portion?.label}
                   {row.extra ? " · یک‌باره" : ""}
                 </p>
               </div>
+              {cost(row.item, row.qty)}
               <button
                 type="button"
                 onClick={() => onToggle(row.item.id, row.schedule)}
@@ -170,13 +202,18 @@ function PlannedUseCard({
             </li>
           ))}
           {day.oneOffs.map(({ use, item }) => (
-            <li key={use.id} className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0">
-              <div className="min-w-0">
+            <li
+              key={use.id}
+              className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0"
+            >
+              {dot(item)}
+              <div className="min-w-0 flex-1">
                 <p className="min-w-0 break-words text-sm font-bold">{item.name}</p>
                 <p className="text-xs text-muted tabular-nums">
                   {formatNumber(use.qty)} {item.portion?.label} · یک‌باره
                 </p>
               </div>
+              {cost(item, use.qty)}
               <button
                 type="button"
                 onClick={() => onRemoveOneOff(use.id)}
@@ -198,9 +235,13 @@ function PlannedUseCard({
             className="flex min-h-11 w-full items-center justify-between gap-3 text-start text-sm font-bold text-primary"
           >
             <span>
-              مورد دیگری هم مصرف کردی؟ <span className="tabular-nums">({formatNumber(optionCount)})</span>
+              مورد دیگری هم مصرف کردی؟{" "}
+              <span className="tabular-nums">({formatNumber(optionCount)})</span>
             </span>
-            <ChevronDown className={`size-5 shrink-0 transition-transform ${showOthers ? "rotate-180" : ""}`} aria-hidden="true" />
+            <ChevronDown
+              className={`size-5 shrink-0 transition-transform ${showOthers ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
           </button>
           {showOthers ? (
             <div className="flex flex-col gap-3">
@@ -211,8 +252,15 @@ function PlannedUseCard({
                 const colors = CATEGORY_COLORS[group.id];
                 return (
                   <section key={group.id}>
-                    <h4 className="flex items-center gap-2 text-xs font-bold" style={{ color: colors.solid }}>
-                      <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: colors.solid }} />
+                    <h4
+                      className="flex items-center gap-2 text-xs font-bold"
+                      style={{ color: colors.solid }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-2 rounded-full"
+                        style={{ backgroundColor: colors.solid }}
+                      />
                       {group.label}
                     </h4>
                     <ul className="mt-1 flex flex-col">
@@ -222,7 +270,9 @@ function PlannedUseCard({
                           <li key={item.id} className="border-b border-line py-2 last:border-b-0">
                             <div className="flex items-center justify-between gap-3">
                               <div className="min-w-0">
-                                <p className="min-w-0 break-words text-sm font-bold text-muted">{item.name}</p>
+                                <p className="min-w-0 break-words text-sm font-bold text-muted">
+                                  {item.name}
+                                </p>
                                 <p className="text-xs text-muted tabular-nums">
                                   {row
                                     ? `${row.skipped ? "برای این روز حذف شده · " : ""}${formatNumber(row.qty)} ${item.portion?.label}`
@@ -232,7 +282,11 @@ function PlannedUseCard({
                               <button
                                 type="button"
                                 aria-expanded={row ? undefined : addingId === item.id}
-                                onClick={() => (row ? onToggle(item.id, row.schedule) : setAddingId(addingId === item.id ? null : item.id))}
+                                onClick={() =>
+                                  row
+                                    ? onToggle(item.id, row.schedule)
+                                    : setAddingId(addingId === item.id ? null : item.id)
+                                }
                                 className="min-h-11 shrink-0 rounded-xl border border-primary px-3 text-xs font-bold text-primary"
                               >
                                 {row?.skipped ? "برگردان" : "این را هم اضافه کن"}
@@ -312,7 +366,8 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
 
   // Day keys are ISO strings, so a plain string comparison finds this month's expenses.
   const monthExpenses = useMemo(
-    () => expenses.filter((expense) => expense.day >= days[0] && expense.day <= days[days.length - 1]),
+    () =>
+      expenses.filter((expense) => expense.day >= days[0] && expense.day <= days[days.length - 1]),
     [expenses, days],
   );
   const isCurrentMonth = monthKey === monthKeyOf(today);
@@ -320,7 +375,12 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
     () => (isCurrentMonth ? monthBudgets(pool, days, monthExpenses) : null),
     [isCurrentMonth, pool, days, monthExpenses],
   );
-  const spentDays = useMemo(() => new Set(monthExpenses.map((expense) => expense.day)), [monthExpenses]);
+  const spentDays = useMemo(
+    () => new Set(monthExpenses.map((expense) => expense.day)),
+    [monthExpenses],
+  );
+
+  const summary = calendarSummary(monthExpenses, days, today);
 
   function goToMonth(delta: number) {
     const next = shiftMonthKey(monthKey, delta);
@@ -353,8 +413,21 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
         </button>
       </div>
 
+      <Card>
+        <div className="grid grid-cols-2 gap-3">
+          <Stat label="جمع خرج ماه" value={formatCompact(summary.total)} />
+          <Stat
+            label="میانگین روزانه"
+            value={summary.average === null ? "—" : formatCompact(summary.average)}
+          />
+        </div>
+      </Card>
+
       <div>
-        <div className="mb-1 grid grid-cols-7 gap-1 text-center text-xs font-bold text-muted" aria-hidden="true">
+        <div
+          className="mb-1 grid grid-cols-7 gap-1 text-center text-xs font-bold text-muted"
+          aria-hidden="true"
+        >
           {WEEKDAY_LETTERS.map((letter) => (
             <span key={letter}>{letter}</span>
           ))}
@@ -378,7 +451,7 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
                   count > 0 ? `${formatNumber(count)} مورد مصرف` : "بدون مصرف برنامه‌ریزی‌شده"
                 }${hasSpending ? (overspent ? "، خرج بیشتر از بودجه" : "، خرج ثبت شده") : ""}`}
                 onClick={() => setPicked(day)}
-                className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border text-sm font-bold tabular-nums ${
+                className={`${isToday ? "ring-2 ring-primary ring-offset-1 ring-offset-bg" : ""} flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border text-sm font-bold tabular-nums ${
                   isSelected
                     ? "border-primary bg-primary text-on-primary"
                     : isToday
@@ -391,9 +464,15 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
                   {Array.from({ length: Math.min(count, MAX_DOTS) }, (_, i) => (
                     <span key={i} className="size-1.5 rounded-full bg-current opacity-70" />
                   ))}
+                </span>
+                {/* The bar's length follows the day's spending, relative to the month's highest. */}
+                <span className="flex h-1 w-6 justify-center" aria-hidden="true">
                   {hasSpending ? (
                     <span
-                      className={`h-1 w-3 rounded-full ${overspent && !isSelected ? "bg-danger" : "bg-current"}`}
+                      className={`h-full rounded-full ${overspent && !isSelected ? "bg-danger" : "bg-current"}`}
+                      style={{
+                        width: `${30 + 70 * ((summary.perDay.get(day) ?? 0) / (summary.max || 1))}%`,
+                      }}
                     />
                   ) : null}
                 </span>
