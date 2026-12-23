@@ -22,7 +22,13 @@ const manifest = {
   display: "standalone",
   background_color: "#f3eee6",
   theme_color: "#f3eee6",
-  icons: [{ src: "/__grok/icon-180.png", sizes: "180x180", type: "image/png" }],
+  // 192 and 512 are what Chrome needs to offer "Install app"; the maskable one fills the round or squircle icon shape.
+  icons: [
+    { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    { src: "/__grok/icon-180.png", sizes: "180x180", type: "image/png" },
+  ],
 };
 writeFileSync("dist/client/manifest.webmanifest", JSON.stringify(manifest, null, 2));
 const shellPath = "dist/client/_shell.html";

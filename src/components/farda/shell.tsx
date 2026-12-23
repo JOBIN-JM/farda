@@ -6,6 +6,7 @@ import { swipeTarget } from "@/lib/farda/swipe";
 import { usePlan, usePriceDate } from "@/lib/farda/store";
 import { installSyncTracker } from "@/lib/farda/sync-meta";
 import { installThemeListener } from "@/lib/farda/theme-dom";
+import { useGithubAutoSync } from "@/lib/farda/use-github-sync";
 import { usePriceFeed } from "@/lib/farda/use-price-feed";
 import { BasketView } from "./basket-view";
 import { CalendarView } from "./calendar-view";
@@ -53,6 +54,9 @@ export function AppShell() {
 
   // Note when the user changes something that is synced, so that on a clash the device changed later wins.
   useEffect(() => (hydrated ? installSyncTracker() : undefined), [hydrated]);
+
+  // Keep this device and the private GitHub file equal, once the person has connected one.
+  useGithubAutoSync(hydrated);
 
   // The reminder only asks about days from the first one the app was used.
   useEffect(() => {
