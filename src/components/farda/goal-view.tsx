@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Area,
+  AreaChart,
+  ReferenceDot,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { GOAL_PRESETS, INFLATION_PRESETS } from "@/lib/farda/catalog";
-import { formatCompact, formatDecimal, formatToman } from "@/lib/farda/format";
+import { formatCompact, formatDecimal, formatPercent, formatToman } from "@/lib/farda/format";
 import { HORIZON_MONTHS, futurePrice, savingsPlan } from "@/lib/farda/money";
 import { usePlan } from "@/lib/farda/store";
 import { Card, MoneyField, PercentField } from "./ui";
+import { useCountUp } from "./use-count-up";
 
 export function GoalView() {
   const goals = usePlan((s) => s.goals);
@@ -27,7 +36,14 @@ export function GoalView() {
     setConfirmDelete(false);
   }, [goal?.id]);
 
-  const plan = goal ? savingsPlan(goal.price, goal.annualInflation, goal.months, goal.depositAnnual) : null;
+  const plan = goal
+    ? savingsPlan(goal.price, goal.annualInflation, goal.months, goal.depositAnnual)
+    : null;
+
+  const monthlyShown = useCountUp(plan ? Math.round(plan.monthly) : 0);
+  // Not savings progress (the app records none): how much of the purchase-day price today's price is.
+  const ratio = goal && plan && plan.future > 0 ? Math.min(1, goal.price / plan.future) : 0;
+  const ring = 2 * Math.PI * 42;
 
   const chart = useMemo(() => {
     if (!goal || goal.price <= 0) return [];
@@ -81,10 +97,41 @@ export function GoalView() {
       ) : null}
 
       <section className="rounded-card bg-ink p-5 text-on-primary" aria-live="polite">
-        <p className="text-sm text-on-primary/70">هر ماه کنار بگذار</p>
-        <p className="mt-1 text-4xl font-extrabold leading-tight tabular-nums">
-          {goal.price > 0 ? formatCompact(plan.monthly) : "—"}
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm text-on-primary/70">هر ماه کنار بگذار</p>
+            <p className="mt-1 text-hero font-extrabold tabular-nums">
+              {goal.price > 0 ? formatCompact(monthlyShown) : "—"}
+            </p>
+          </div>
+          {goal.price > 0 ? (
+            <div className="w-24 shrink-0 text-center">
+              <div className="relative size-24">
+                <svg
+                  viewBox="0 0 100 100"
+                  className="size-full -rotate-90"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="10"
+                  aria-hidden="true"
+                >
+                  <circle cx="50" cy="50" r="42" opacity="0.25" />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="42"
+                    strokeLinecap="round"
+                    strokeDasharray={`${ratio * ring} ${ring}`}
+                  />
+                </svg>
+                <span className="absolute inset-0 flex items-center justify-center text-sm font-bold tabular-nums">
+                  {formatPercent(Math.round(ratio * 100))}
+                </span>
+              </div>
+              <p className="mt-1 text-label text-on-primary/70">قیمت امروز از قیمت روز خرید</p>
+            </div>
+          ) : null}
+        </div>
         <p className="mt-2 text-sm leading-6 text-on-primary/80 tabular-nums">
           {goal.price > 0
             ? `${formatToman(plan.monthly)} · قیمت بعد از ${goal.months.toLocaleString("fa-IR")} ماه: ${formatToman(plan.future)}`
@@ -94,20 +141,31 @@ export function GoalView() {
 
       {goal.price > 0 ? (
         <div className="grid grid-cols-2 gap-3">
-          <Card className="p-3">
-            <p className="text-xs text-muted">اگر تورم را خط بزنی</p>
-            <p className="mt-2 text-lg font-extrabold tabular-nums">{formatCompact(plan.naiveMonthly)}</p>
-            <p className="mt-1 text-xs leading-5 text-muted">در ماه، فقط بر اساس قیمت امروز</p>
-          </Card>
-          <Card className="bg-primary-soft p-3">
-            <p className="text-xs text-muted">با تورم {formatDecimal(goal.annualInflation)}٪</p>
-            <p className="mt-2 text-lg font-extrabold tabular-nums text-primary">{formatCompact(plan.monthly)}</p>
-            <p className="mt-1 text-xs leading-5 text-muted">
-              {plan.shortfall > 0
-                ? `${formatCompact(plan.shortfall)} کسری در پایان`
-                : "با این فرض، به قیمت روز خرید می‌رسی"}
-            </p>
-          </Card>
+          {[
+            {
+              label: "اگر تورم را خط بزنی",
+              value: plan.naiveMonthly,
+              note: "در ماه، فقط بر اساس قیمت امروز",
+              tone: "",
+            },
+            {
+              label: `با تورم ${formatDecimal(goal.annualInflation)}٪`,
+              value: plan.monthly,
+              note:
+                plan.shortfall > 0
+                  ? `${formatCompact(plan.shortfall)} کسری در پایان`
+                  : "با این فرض، به قیمت روز خرید می‌رسی",
+              tone: "text-primary",
+            },
+          ].map((tile) => (
+            <Card key={tile.label} className="p-3">
+              <p className="text-label text-muted">{tile.label}</p>
+              <p className={`mt-2 text-figure font-extrabold tabular-nums ${tile.tone}`}>
+                {formatCompact(tile.value)}
+              </p>
+              <p className="mt-1 text-label text-muted">{tile.note}</p>
+            </Card>
+          ))}
         </div>
       ) : null}
 
@@ -117,7 +175,13 @@ export function GoalView() {
           <p className="mt-1 text-xs text-muted">از چپ، امروز. به راست، موعد خرید.</p>
           <div className="mt-3 h-44 w-full" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chart} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
+              <AreaChart data={chart} margin={{ top: 20, right: 12, left: 12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="goal-area" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor="var(--color-primary)" stopOpacity={0.3} />
+                    <stop offset="1" stopColor="var(--color-primary)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
                 <XAxis
                   dataKey="label"
                   tick={{ fill: "var(--color-muted)", fontSize: 11 }}
@@ -132,7 +196,8 @@ export function GoalView() {
                   contentStyle={{
                     background: "var(--color-surface)",
                     border: "1px solid var(--color-line)",
-                    borderRadius: 12,
+                    borderRadius: "var(--radius-card)",
+                    boxShadow: "var(--shadow-card)",
                     fontSize: 12,
                     direction: "rtl",
                   }}
@@ -141,10 +206,27 @@ export function GoalView() {
                   type="monotone"
                   dataKey="price"
                   stroke="var(--color-primary)"
-                  fill="var(--color-primary-soft)"
+                  fill="url(#goal-area)"
                   strokeWidth={2}
                   isAnimationActive={!reduceMotion}
                 />
+                {[chart[0], chart[chart.length - 1]].map((point, index) => (
+                  <ReferenceDot
+                    key={point.label}
+                    x={point.label}
+                    y={point.price}
+                    r={4}
+                    fill={index === 0 ? "var(--color-surface)" : "var(--color-primary)"}
+                    stroke="var(--color-primary)"
+                    strokeWidth={2}
+                    label={{
+                      value: point.label,
+                      position: "top",
+                      fill: "var(--color-ink)",
+                      fontSize: 11,
+                    }}
+                  />
+                ))}
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -203,7 +285,9 @@ export function GoalView() {
                   }`}
                 >
                   <span className="block text-sm font-bold">{preset.label}</span>
-                  <span className={`mt-0.5 block text-xs ${active ? "text-on-primary/75" : "text-muted"}`}>
+                  <span
+                    className={`mt-0.5 block text-xs ${active ? "text-on-primary/75" : "text-muted"}`}
+                  >
                     {preset.hint}
                   </span>
                 </button>
@@ -240,8 +324,8 @@ export function GoalView() {
           </button>
         </div>
         <p className="text-xs leading-6 text-muted">
-          سود ۲۰٪ یک سناریو است، نه نرخ رسمی امروز. در تورم بالا معمولاً سود سپرده از رشد قیمت عقب می‌ماند؛
-          برای همین حالت پیش‌فرض، بدون سود است.
+          سود ۲۰٪ یک سناریو است، نه نرخ رسمی امروز. در تورم بالا معمولاً سود سپرده از رشد قیمت عقب
+          می‌ماند؛ برای همین حالت پیش‌فرض، بدون سود است.
         </p>
       </Card>
 
@@ -257,9 +341,9 @@ export function GoalView() {
       <details className="rounded-card border border-line bg-surface px-4 py-3 text-sm leading-7">
         <summary className="cursor-pointer font-bold">منطق محاسبه</summary>
         <p className="mt-2 text-muted">
-          قیمت آینده = قیمت امروز × (۱ + تورم سالانه) به توان (ماه ÷ ۱۲).
-          بعد قسط ثابت طوری بسته می‌شود که در پایان مدت، با سود سپرده اگر وارد کرده باشی، به همان قیمت آینده برسد.
-          اگر سود صفر باشد، قسط همان قیمت آینده تقسیم بر تعداد ماه است.
+          قیمت آینده = قیمت امروز × (۱ + تورم سالانه) به توان (ماه ÷ ۱۲). بعد قسط ثابت طوری بسته
+          می‌شود که در پایان مدت، با سود سپرده اگر وارد کرده باشی، به همان قیمت آینده برسد. اگر سود
+          صفر باشد، قسط همان قیمت آینده تقسیم بر تعداد ماه است.
         </p>
         <p className="mt-2 text-muted">
           خطای رایج این است که قیمت امروز را بر ماه‌ها تقسیم کنیم. آن مبلغ به قیمت روز خرید نمی‌رسد.
