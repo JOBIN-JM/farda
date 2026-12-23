@@ -175,6 +175,30 @@
     }
   }
 
+  .drawer-in {
+    animation: view-in 200ms ease-out;
+  }
+
+  .drawer-in > aside {
+    animation: drawer-slide 200ms ease-out;
+  }
+
+  .drawer-out {
+    opacity: 0;
+    transition: opacity 200ms ease-in;
+  }
+
+  .drawer-out > aside {
+    translate: 100% 0;
+    transition: translate 200ms ease-in;
+  }
+
+  @keyframes drawer-slide {
+    from {
+      translate: 100% 0;
+    }
+  }
+
   .skeleton {
     background: var(--color-line);
     animation: pulse-soft 1.2s ease-in-out infinite;

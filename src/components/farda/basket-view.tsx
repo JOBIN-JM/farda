@@ -1,6 +1,13 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, List, Pencil, Plus, Repeat, Settings2, ShoppingCart } from "lucide-react";
-import { CATEGORIES, basketTotal, categoryTotals, defaultPriceOf, priceOf, type CategoryId } from "@/lib/farda/catalog";
+import {
+  CATEGORIES,
+  basketTotal,
+  categoryTotals,
+  defaultPriceOf,
+  priceOf,
+  type CategoryId,
+} from "@/lib/farda/catalog";
 import { formatCompact, formatDecimal, formatNumber, formatToman } from "@/lib/farda/format";
 import { describeSchedule, monthlyCount } from "@/lib/farda/schedule";
 import { todayKey } from "@/lib/farda/calendar";
@@ -26,6 +33,7 @@ import { PurchaseForm } from "./purchase-form";
 import { PurchaseHistory } from "./purchase-history";
 import { ScheduleEditor } from "./schedule-editor";
 import { Stepper } from "./ui";
+import { useCountUp } from "./use-count-up";
 
 export function BasketView() {
   const qty = usePlan((s) => s.qty);
@@ -61,7 +69,10 @@ export function BasketView() {
   const today = useMemo(() => todayKey(), []);
   const usdItemIds = useMemo(() => new Set(Object.keys(usdPrices)), [usdPrices]);
   const monthPurchases = useMemo(
-    () => (monthDays.length > 0 ? purchasesBetween(purchases, monthDays[0], monthDays[monthDays.length - 1]) : []),
+    () =>
+      monthDays.length > 0
+        ? purchasesBetween(purchases, monthDays[0], monthDays[monthDays.length - 1])
+        : [],
     [purchases, monthDays],
   );
   const currentPrice = (item: (typeof items)[number]) => priceOf(item, priceOverrides, feedPrices);
@@ -83,10 +94,17 @@ export function BasketView() {
   const toggle = (id: string, kind: PanelKind) =>
     setPanel((current) => (current?.id === id && current.kind === kind ? null : { id, kind }));
   const total = basketTotal(monthly, priceOverrides, feedPrices, items);
-  const totalsById = new Map(categoryTotals(monthly, priceOverrides, feedPrices, items).map((entry) => [entry.id, entry.total]));
+  const totalsById = new Map(
+    categoryTotals(monthly, priceOverrides, feedPrices, items).map((entry) => [
+      entry.id,
+      entry.total,
+    ]),
+  );
   const panelCategories = CATEGORIES.flatMap((category) => {
     const count = items.filter((item) => item.category === category.id).length;
-    return count > 0 ? [{ id: category.id, label: category.label, count, total: totalsById.get(category.id) ?? 0 }] : [];
+    return count > 0
+      ? [{ id: category.id, label: category.label, count, total: totalsById.get(category.id) ?? 0 }]
+      : [];
   });
 
   /** Close the panel, then scroll the basket so that the category starts under the sticky bars. */
@@ -94,16 +112,23 @@ export function BasketView() {
     setPanelOpen(false);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     requestAnimationFrame(() =>
-      document.getElementById(`basket-cat-${id}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }),
+      document
+        .getElementById(`basket-cat-${id}`)
+        ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }),
     );
   }
   const share = budget > 0 ? Math.round((total / budget) * 100) : 0;
   const left = budget - total;
+  const shownTotal = useCountUp(total);
 
   return (
     <div className="flex flex-col gap-5">
       {panelOpen ? (
-        <BasketPanel categories={panelCategories} onPick={goToCategory} onClose={() => setPanelOpen(false)} />
+        <BasketPanel
+          categories={panelCategories}
+          onPick={goToCategory}
+          onClose={() => setPanelOpen(false)}
+        />
       ) : null}
       <div>
         <div className="flex items-center justify-between gap-3">
@@ -137,7 +162,11 @@ export function BasketView() {
           </div>
         </div>
         {importing ? (
-          <ItemImport existingNames={existingNames} onImport={importCustomItems} onClose={() => setImporting(false)} />
+          <ItemImport
+            existingNames={existingNames}
+            onImport={importCustomItems}
+            onClose={() => setImporting(false)}
+          />
         ) : null}
         {adding ? (
           <ItemForm
@@ -184,41 +213,50 @@ export function BasketView() {
         ) : null}
       </div>
 
-      <div className="sticky top-16 z-10 -mx-4 border-b border-line bg-bg px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setPanelOpen(true)}
-            className="flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-bold text-primary"
-          >
-            <List className="size-4" strokeWidth={2.25} aria-hidden="true" />
-            دسته‌ها
-          </button>
-          <div className="flex items-baseline gap-3">
-            <p className="text-sm text-muted">جمع سبد</p>
-            <p className="text-lg font-extrabold tabular-nums">{formatCompact(total)}</p>
-          </div>
-        </div>
-        <p className="mt-1 text-xs leading-5 text-muted tabular-nums">
-          {share.toLocaleString("fa-IR")}٪ بودجه ·{" "}
-          {left >= 0 ? (
-            `${formatCompact(left)} قبل از پس‌انداز هدف می‌ماند`
-          ) : (
-            <span className="font-bold text-danger">{formatCompact(Math.abs(left))} از بودجه بیشتر است</span>
-          )}
-        </p>
-      </div>
-
       {CATEGORIES.map((category) => {
         const categoryItems = items.filter((item) => item.category === category.id);
         if (categoryItems.length === 0) return null;
         return (
-          <section key={category.id} id={`basket-cat-${category.id}`} className="flex scroll-mt-44 flex-col gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-bold" style={{ color: CATEGORY_COLORS[category.id].solid }}>
-              <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[category.id].solid }} />
-              {category.label}
-            </h3>
+          <section
+            key={category.id}
+            id={`basket-cat-${category.id}`}
+            className="flex scroll-mt-20 flex-col gap-2"
+          >
+            {/* Stays under the app header while this category is on screen. */}
+            <div
+              className="sticky top-16 z-[5] overflow-hidden rounded-xl"
+              style={{ backgroundColor: CATEGORY_COLORS[category.id].soft }}
+            >
+              <h3
+                className="flex items-center gap-2 px-3 py-2.5 text-title font-extrabold"
+                style={{ color: CATEGORY_COLORS[category.id].solid }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 rounded-full"
+                  style={{ backgroundColor: CATEGORY_COLORS[category.id].solid }}
+                />
+                <span className="min-w-0 flex-1">{category.label}</span>
+                <span className="text-sm text-ink tabular-nums">
+                  {formatCompact(totalsById.get(category.id) ?? 0)}
+                </span>
+                <span className="text-label font-normal text-muted tabular-nums">
+                  {formatNumber(
+                    total > 0 ? Math.round(((totalsById.get(category.id) ?? 0) / total) * 100) : 0,
+                  )}
+                  ٪
+                </span>
+              </h3>
+              <div className="h-1 bg-line" aria-hidden="true">
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${total > 0 ? ((totalsById.get(category.id) ?? 0) / total) * 100 : 0}%`,
+                    backgroundColor: CATEGORY_COLORS[category.id].solid,
+                  }}
+                />
+              </div>
+            </div>
             <ul className="flex flex-col gap-2">
               {categoryItems.map((item) => {
                 const isUserItem = item.id.startsWith(CUSTOM_ID_PREFIX);
@@ -236,7 +274,8 @@ export function BasketView() {
                 return (
                   <li
                     key={item.id}
-                    className={`rounded-card border px-3 py-3 ${count > 0 ? "border-primary/40 bg-primary-soft" : "border-line bg-surface"}`}
+                    style={{ borderInlineStartColor: CATEGORY_COLORS[category.id].solid }}
+                    className={`rounded-card border border-s-4 px-3 py-2 ${count > 0 ? "border-primary bg-primary-soft" : "border-line bg-surface"}`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -267,12 +306,16 @@ export function BasketView() {
                           aria-expanded={editing}
                           aria-label={`ویرایش قیمت ${item.name}`}
                           onClick={() => toggle(item.id, "price")}
-                          className={`flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-bold tabular-nums ${
-                            priceEdited ? "text-primary" : ""
+                          className={`flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm tabular-nums ${
+                            priceEdited ? "font-bold text-primary" : "text-muted"
                           }`}
                         >
                           {formatCompact(price)}
-                          <Pencil className="size-3.5 text-muted" strokeWidth={2} aria-hidden="true" />
+                          <Pencil
+                            className="size-3.5 text-muted"
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
                         </button>
                         {(priceEdited || usdPrice !== null) && !editing && !isUserItem ? (
                           <button
@@ -302,13 +345,16 @@ export function BasketView() {
                         onClose={() => setPanel(null)}
                       />
                     ) : null}
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <p className="text-sm tabular-nums text-ink">
+                    <div className="mt-1 flex items-center justify-between gap-3">
+                      <p
+                        className={`text-sm tabular-nums ${count > 0 ? "font-extrabold" : "text-muted"}`}
+                      >
                         {count > 0 ? formatToman(line) : "در سبد نیست"}
                       </p>
                       {repeats ? (
                         <p className="text-xs text-muted tabular-nums">
-                          تکراری · {formatNumber(monthlyCount(schedule, monthDays))} {item.portion?.label} در این ماه
+                          تکراری · {formatNumber(monthlyCount(schedule, monthDays))}{" "}
+                          {item.portion?.label} در این ماه
                         </p>
                       ) : (
                         <Stepper
@@ -318,7 +364,7 @@ export function BasketView() {
                         />
                       )}
                     </div>
-                    <div className="mt-1 flex items-center gap-1">
+                    <div className="flex items-center gap-1">
                       {item.portion ? (
                         <button
                           type="button"
@@ -446,10 +492,45 @@ export function BasketView() {
       ) : null}
 
       <p className="text-xs leading-6 text-muted">
-        خوراک از میانگین گزارش‌شده برای آبان ۱۴۰۵ است؛ شیر لیتری حدود ۱۴۰ هزار، تخم‌مرغ شانه ۳۰تایی حدود ۵۵۰ هزار،
-        مرغ حدود ۳۴۰ هزار، برنج ایرانی حدود ۵۴۵ هزار و روغن مایع حدود ۴۰۴ هزار تومان. اینترنت، تعرفه همراه اول و
-        ایرانسل بعد از افزایش اول آبان است. اشتراک‌ها تعرفه یک‌ماهه اعلام‌شده همان ماه‌اند. شهر و فروشگاه فرق می‌کند.
+        خوراک از میانگین گزارش‌شده برای آبان ۱۴۰۵ است؛ شیر لیتری حدود ۱۴۰ هزار، تخم‌مرغ شانه ۳۰تایی
+        حدود ۵۵۰ هزار، مرغ حدود ۳۴۰ هزار، برنج ایرانی حدود ۵۴۵ هزار و روغن مایع حدود ۴۰۴ هزار تومان.
+        اینترنت، تعرفه همراه اول و ایرانسل بعد از افزایش اول آبان است. اشتراک‌ها تعرفه یک‌ماهه
+        اعلام‌شده همان ماه‌اند. شهر و فروشگاه فرق می‌کند.
       </p>
+
+      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 rounded-card border border-line bg-surface p-3 shadow-lg">
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setPanelOpen(true)}
+            className="flex min-h-11 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-bold text-primary"
+          >
+            <List className="size-4" strokeWidth={2.25} aria-hidden="true" />
+            دسته‌ها
+          </button>
+          <div className="text-end">
+            <p className="text-label text-muted">جمع سبد</p>
+            <p className="text-figure font-extrabold tabular-nums">{formatCompact(shownTotal)}</p>
+          </div>
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+          <div
+            className={`h-full ${left < 0 ? "bg-danger" : "bg-primary"}`}
+            style={{ width: `${Math.min(100, share)}%` }}
+          />
+        </div>
+        <p className="mt-1 text-label text-muted tabular-nums">
+          {share.toLocaleString("fa-IR")}٪ بودجه ·{" "}
+          {left >= 0 ? (
+            `${formatCompact(left)} قبل از پس‌انداز هدف می‌ماند`
+          ) : (
+            <span className="font-bold text-danger">
+              {formatCompact(Math.abs(left))} از بودجه بیشتر است
+            </span>
+          )}
+        </p>
+      </div>
     </div>
   );
 }
