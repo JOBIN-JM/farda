@@ -161,6 +161,20 @@
     }
   }
 
+  .sheet::backdrop {
+    background: color-mix(in srgb, var(--color-scrim) 45%, transparent);
+  }
+
+  .sheet[open] {
+    animation: sheet-in 200ms ease-out;
+  }
+
+  @keyframes sheet-in {
+    from {
+      translate: 0 100%;
+    }
+  }
+
   .skeleton {
     background: var(--color-line);
     animation: pulse-soft 1.2s ease-in-out infinite;
