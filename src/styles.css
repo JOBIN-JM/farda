@@ -23,6 +23,15 @@
   --color-scrim: #1c1814;
   --font-sans: "Vazirmatn", "Segoe UI", tahoma, sans-serif;
   --radius-card: 1.25rem;
+  /* Type scale: hero number, key figure, card title, label. */
+  --text-hero: 2.625rem;
+  --text-hero--line-height: 1.2;
+  --text-figure: 1.5rem;
+  --text-figure--line-height: 1.35;
+  --text-title: 1rem;
+  --text-title--line-height: 1.5;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.6;
 }
 
 /*
@@ -43,6 +52,8 @@
   --cat-service-solid: #6a5a9a;
   --cat-service-soft: #ece8f5;
   --cat-on: #ffffff;
+  --shadow-card: 0 1px 2px color-mix(in srgb, var(--color-scrim) 5%, transparent),
+    0 6px 20px -8px color-mix(in srgb, var(--color-scrim) 12%, transparent);
 }
 
 :root[data-theme="dark"] {
@@ -68,6 +79,8 @@
   --cat-service-solid: #b5a5e6;
   --cat-service-soft: #2a2540;
   --cat-on: #14110e;
+  /* A shadow is invisible on dark, so the card gets a faint inner edge instead. */
+  --shadow-card: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 7%, transparent);
 }
 
 /* A second light theme: the same cream, with an indigo brand colour. */
@@ -99,6 +112,16 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
+    transition: scale 120ms ease-out;
+  }
+
+  button:not(:disabled):active {
+    scale: 0.98;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
 
   input,
@@ -113,6 +136,87 @@
 }
 
 @layer components {
+  .card-surface {
+    box-shadow: var(--shadow-card);
+    animation: fade-up 240ms ease-out backwards;
+  }
+
+  .card-surface:nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .card-surface:nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .card-surface:nth-child(n + 4) {
+    animation-delay: 120ms;
+  }
+
+  .view-enter {
+    animation: view-in 180ms ease-out;
+  }
+
+  @keyframes view-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .sheet::backdrop {
+    background: color-mix(in srgb, var(--color-scrim) 45%, transparent);
+  }
+
+  .sheet[open] {
+    animation: sheet-in 200ms ease-out;
+  }
+
+  @keyframes sheet-in {
+    from {
+      translate: 0 100%;
+    }
+  }
+
+  .drawer-in {
+    animation: view-in 200ms ease-out;
+  }
+
+  .drawer-in > aside {
+    animation: drawer-slide 200ms ease-out;
+  }
+
+  .drawer-out {
+    opacity: 0;
+    transition: opacity 200ms ease-in;
+  }
+
+  .drawer-out > aside {
+    translate: 100% 0;
+    transition: translate 200ms ease-in;
+  }
+
+  @keyframes drawer-slide {
+    from {
+      translate: 100% 0;
+    }
+  }
+
+  .skeleton {
+    background: var(--color-line);
+    animation: pulse-soft 1.2s ease-in-out infinite;
+  }
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+
+  @keyframes pulse-soft {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
   .pb-nav {
     padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
   }
@@ -127,6 +231,7 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }

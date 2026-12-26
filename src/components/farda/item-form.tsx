@@ -25,9 +25,9 @@ export type ItemUsd = {
 };
 
 const fieldClass =
-  "flex items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-primary";
-const inputClass = "min-h-11 w-full min-w-0 bg-transparent py-2 text-base text-ink outline-none";
-const labelClass = "text-sm text-muted";
+  "flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-1 transition-colors focus-within:border-primary";
+const inputClass = "min-h-12 w-full min-w-0 bg-transparent py-2 text-base text-ink outline-none placeholder:text-muted";
+const labelClass = "text-sm font-bold text-ink";
 
 /**
  * Add a basket item, or edit one. A built-in item cannot change its price here
@@ -120,7 +120,7 @@ export function ItemForm({
 
   return (
     <form
-      className="mt-3 flex flex-col gap-3 rounded-xl bg-bg p-3"
+      className="mt-3 flex flex-col gap-4 rounded-2xl bg-bg p-4"
       onSubmit={(event) => {
         event.preventDefault();
         if (!valid) return;
@@ -153,7 +153,7 @@ export function ItemForm({
         id={`${id}-category`}
         value={category}
         onChange={(event) => setCategory(event.target.value as CategoryId)}
-        className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink outline-none focus:border-primary"
+        className="min-h-12 w-full rounded-xl border border-line bg-surface px-4 text-base text-ink outline-none transition-colors focus:border-primary"
       >
         {CATEGORIES.map((option) => (
           <option key={option.id} value={option.id}>
@@ -186,12 +186,12 @@ export function ItemForm({
             <input
               id={`${id}-price`}
               inputMode={unitChoice === "toman" ? "numeric" : "decimal"}
-              className={`${inputClass} tabular-nums`}
+              className={`${inputClass} min-h-14 text-xl font-bold tabular-nums`}
               value={priceDraft}
               placeholder="۰"
               onChange={(event) => setPriceDraft(event.target.value)}
             />
-            <span className="shrink-0 text-sm text-muted">{unitLabel}</span>
+            <span className="shrink-0 text-sm font-bold text-ink">{unitLabel}</span>
           </span>
           {unitChoice === "usd" ? (
             <>
@@ -202,13 +202,18 @@ export function ItemForm({
                 <input
                   id={`${id}-rate`}
                   inputMode="numeric"
-                  className={`${inputClass} tabular-nums`}
+                  className={`${inputClass} min-h-14 text-xl font-bold tabular-nums`}
                   value={rateDraft}
                   placeholder="مثلاً ۱۸۰۰۰۰"
                   onChange={(event) => setRateDraft(event.target.value)}
                 />
-                <span className="shrink-0 text-sm text-muted">تومان</span>
+                <span className="shrink-0 text-sm font-bold text-ink">تومان</span>
               </span>
+              {typedRate !== null ? (
+                <p className="text-xs leading-5 text-muted tabular-nums">
+                  {formatWords(typedRate)} تومان
+                </p>
+              ) : null}
               <p className="text-xs leading-5 text-muted">این نرخ برای همهٔ اقلام دلاری یکی است.</p>
             </>
           ) : null}
@@ -240,7 +245,7 @@ export function ItemForm({
         role="switch"
         aria-checked={portionOn}
         onClick={() => setPortionOn((on) => !on)}
-        className="flex min-h-11 w-full items-center justify-between gap-3 text-start"
+        className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-start transition-colors"
       >
         <span className="text-sm font-bold">برای مصرف روزانه هم باشد (برنامه تکرار)</span>
         <span
@@ -259,7 +264,7 @@ export function ItemForm({
 
       {portionOn ? (
         <>
-          <p className="text-xs leading-5 text-muted">
+          <p className="rounded-xl border border-line bg-surface px-3 py-3 text-sm leading-6 text-muted">
             مثلاً تخم‌مرغ: واحد خرید «شانه»، واحد مصرف «عدد» و ۳۰ عدد در هر شانه.
           </p>
           <label htmlFor={`${id}-portion`} className={labelClass}>
@@ -287,7 +292,7 @@ export function ItemForm({
               placeholder="۰"
               onChange={(event) => setPerUnitDraft(event.target.value)}
             />
-            <span className="shrink-0 text-sm text-muted tabular-nums">
+            <span className="shrink-0 text-sm font-bold text-ink tabular-nums">
               {parseDigits(perUnitDraft) > 0 ? formatNumber(parseDigits(perUnitDraft)) : ""}
             </span>
           </span>
@@ -302,14 +307,14 @@ export function ItemForm({
         <button
           type="submit"
           disabled={!valid}
-          className="min-h-11 flex-1 rounded-xl bg-primary text-sm font-bold text-on-primary disabled:opacity-40"
+          className="min-h-12 flex-1 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary transition-colors disabled:opacity-40"
         >
           {mode === "new" ? "افزودن به سبد" : "ذخیره تغییرات"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold"
+          className="min-h-12 rounded-xl border border-line bg-surface px-5 text-sm font-bold transition-colors"
         >
           انصراف
         </button>

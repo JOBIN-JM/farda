@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { CategoryId } from "@/lib/farda/catalog";
 import { formatCompact, formatNumber } from "@/lib/farda/format";
@@ -23,13 +23,19 @@ export function BasketPanel({
   onClose: () => void;
 }) {
   const titleId = useId();
+  const [closing, setClosing] = useState(false);
+  // Let the slide-out finish before the parent removes the panel.
+  const leave = (after: () => void) => {
+    setClosing(true);
+    window.setTimeout(after, 200);
+  };
   const closeRef = useRef<HTMLButtonElement>(null);
   const sum = categories.reduce((total, category) => total + category.total, 0);
 
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") leave(onClose);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -37,9 +43,9 @@ export function BasketPanel({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex bg-scrim/40"
+      className={`fixed inset-0 z-50 flex bg-scrim/40 ${closing ? "drawer-out" : "drawer-in"}`}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) leave(onClose);
       }}
     >
       <aside
@@ -56,7 +62,7 @@ export function BasketPanel({
             ref={closeRef}
             type="button"
             aria-label="بستن"
-            onClick={onClose}
+            onClick={() => leave(onClose)}
             className="flex size-11 items-center justify-center rounded-xl border border-line bg-surface"
           >
             <X className="size-5" aria-hidden="true" />
@@ -72,11 +78,15 @@ export function BasketPanel({
                 <li key={category.id}>
                   <button
                     type="button"
-                    onClick={() => onPick(category.id)}
+                    onClick={() => leave(() => onPick(category.id))}
                     className="flex min-h-16 w-full items-center gap-3 rounded-xl px-3 py-3 text-start"
                     style={{ backgroundColor: colors.soft }}
                   >
-                    <span aria-hidden="true" className="h-10 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: colors.solid }} />
+                    <span
+                      aria-hidden="true"
+                      className="h-10 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: colors.solid }}
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="block font-bold" style={{ color: colors.solid }}>
                         {category.label}
@@ -84,11 +94,19 @@ export function BasketPanel({
                       <span className="mt-0.5 block text-xs text-muted tabular-nums">
                         {formatNumber(category.count)} جنس · {formatNumber(share)}٪ سبد
                       </span>
-                      <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-surface/70">
-                        <span className="block h-full rounded-full" style={{ width: `${share}%`, backgroundColor: colors.solid }} />
+                      <span
+                        aria-hidden="true"
+                        className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-surface/70"
+                      >
+                        <span
+                          className="block h-full rounded-full"
+                          style={{ width: `${share}%`, backgroundColor: colors.solid }}
+                        />
                       </span>
                     </span>
-                    <span className="shrink-0 text-sm font-extrabold tabular-nums">{formatCompact(category.total)}</span>
+                    <span className="shrink-0 text-sm font-extrabold tabular-nums">
+                      {formatCompact(category.total)}
+                    </span>
                   </button>
                 </li>
               );

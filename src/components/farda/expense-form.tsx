@@ -46,7 +46,7 @@ export function ExpenseForm({
 
   return (
     <form
-      className="flex flex-col gap-2"
+      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (!valid) return;
@@ -57,16 +57,16 @@ export function ExpenseForm({
         }
       }}
     >
-      <label htmlFor={id} className="text-sm text-muted">
+      <label htmlFor={id} className="text-sm font-bold text-ink">
         {initial ? "مبلغ خرج" : "چقدر خرج کردی؟"}
       </label>
       <MoneyUnitPicker value={unit} onChange={(next) => setUnit(next as Exclude<MoneyUnit, "usd">)} units={EXPENSE_UNITS} />
-      <span className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-primary">
+      <span className="flex items-center gap-3 rounded-2xl border-2 border-line bg-bg px-4 py-2 focus-within:border-primary">
         <input
           id={id}
           autoFocus={autoFocus || initial !== undefined}
           inputMode={unit === "toman" ? "numeric" : "decimal"}
-          className="min-h-11 w-full min-w-0 bg-transparent py-2 text-base text-ink tabular-nums outline-none"
+          className="min-h-14 w-full min-w-0 bg-transparent py-2 text-2xl font-bold text-ink tabular-nums outline-none"
           value={draft}
           placeholder="۰"
           onChange={(event) => setDraft(event.target.value)}
@@ -74,31 +74,31 @@ export function ExpenseForm({
             if (initial) event.target.select();
           }}
         />
-        <span className="shrink-0 text-sm text-muted">{unitLabel}</span>
+        <span className="shrink-0 text-sm font-bold text-muted">{unitLabel}</span>
       </span>
-      <p className="text-xs leading-5 text-muted tabular-nums">
+      <p className="text-sm leading-6 text-muted tabular-nums">
         {valid ? `${formatWords(amount)} تومان` : "مبلغ را وارد کن"}
       </p>
       {hint ? (
         <button
           type="button"
-          className="min-h-11 rounded-xl border border-primary/40 bg-primary-soft px-3 py-2 text-start text-xs font-bold leading-5 text-primary"
+          className="min-h-11 rounded-xl border border-primary/40 bg-primary-soft px-4 py-3 text-start text-sm font-bold leading-6 text-primary transition-colors"
           onClick={() => setUnit(hint.switchTo)}
         >
           {hint.text}
         </button>
       ) : null}
-      <p className="text-xs leading-5 text-muted">فقط خرج‌های بیرون از سبد را ثبت کن؛ اقلام سبد قبلاً در بودجه حساب شده‌اند.</p>
+      <p className="rounded-xl border border-line bg-bg px-3 py-3 text-xs leading-6 text-muted">فقط خرج‌های بیرون از سبد را ثبت کن؛ اقلام سبد قبلاً در بودجه حساب شده‌اند.</p>
       {dayChoices ? (
         <>
-          <label htmlFor={dayId} className="text-sm text-muted">
+          <label htmlFor={dayId} className="text-sm font-bold text-ink">
             روز
           </label>
           <select
             id={dayId}
             value={day}
             onChange={(event) => setDay(event.target.value)}
-            className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink outline-none focus:border-primary"
+            className="min-h-12 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink outline-none transition-colors placeholder:text-muted focus:border-primary"
           >
             {dayChoices.map((choice) => (
               <option key={choice} value={choice}>
@@ -111,7 +111,7 @@ export function ExpenseForm({
       <input
         aria-label="توضیح (اختیاری)"
         maxLength={MAX_NOTE_LENGTH}
-        className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink outline-none focus:border-primary"
+        className="min-h-12 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink outline-none transition-colors placeholder:text-muted focus:border-primary"
         value={note}
         placeholder="توضیح (اختیاری)"
         onChange={(event) => setNote(event.target.value)}
@@ -120,7 +120,7 @@ export function ExpenseForm({
         <button
           type="submit"
           disabled={!valid}
-          className="min-h-11 flex-1 rounded-xl bg-primary text-sm font-bold text-on-primary disabled:opacity-40"
+          className="min-h-12 flex-1 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary transition-colors disabled:opacity-40"
         >
           {submitLabel}
         </button>
@@ -128,7 +128,7 @@ export function ExpenseForm({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold"
+            className="min-h-12 rounded-xl border border-line bg-surface px-5 text-sm font-bold transition-colors"
           >
             انصراف
           </button>

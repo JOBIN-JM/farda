@@ -13,11 +13,16 @@ import {
 import { githubRemote } from "@/lib/farda/github-remote";
 import { readSyncMeta } from "@/lib/farda/sync-meta";
 import { describeError, syncNow, useGithubStatus } from "@/lib/farda/use-github-sync";
-import { Card } from "./ui";
+import { Card, Skeleton } from "./ui";
 import { buttonClass, inputClass, passwordProps } from "./sync-form";
 
 const timeText = (ms: number) =>
-  new Date(ms).toLocaleString("fa-IR", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  new Date(ms).toLocaleString("fa-IR", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 /**
  * Connect this device to a private GitHub repo that holds one sealed file, and keep it in step with the other devices.
@@ -92,14 +97,15 @@ export function GithubSyncSettings() {
     useGithubStatus.setState({ phase: "off", message: null });
   }
 
-  if (!ready) return null;
+  if (!ready) return <Skeleton className="h-40" />;
 
   return (
     <Card>
       <h2 className="text-base font-bold">همگام‌سازی خودکار با گیت‌هاب</h2>
       <p className="mt-1 text-xs leading-5 text-muted">
-        یک فایل رمزشده در یک مخزن <span className="font-bold">خصوصی</span> نگه داشته می‌شود. داده پیش از فرستادن روی همین دستگاه با رمز تو
-        رمز می‌شود، پس خود گیت‌هاب هم آن را نمی‌خواند. بعد از هر تغییر، هنگام باز کردن اپ و هر چند دقیقه همگام می‌شود.
+        یک فایل رمزشده در یک مخزن <span className="font-bold">خصوصی</span> نگه داشته می‌شود. داده
+        پیش از فرستادن روی همین دستگاه با رمز تو رمز می‌شود، پس خود گیت‌هاب هم آن را نمی‌خواند. بعد
+        از هر تغییر، هنگام باز کردن اپ و هر چند دقیقه همگام می‌شود.
       </p>
 
       {config === null ? (
@@ -107,24 +113,57 @@ export function GithubSyncSettings() {
           <label htmlFor="gh-repo" className="text-xs text-muted">
             مخزن خصوصی (مثلاً نام‌کاربری/farda-data)
           </label>
-          <input id="gh-repo" dir="ltr" className={inputClass} value={repo} onChange={(e) => setRepo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <input
+            id="gh-repo"
+            dir="ltr"
+            className={inputClass}
+            value={repo}
+            onChange={(e) => setRepo(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
           <label htmlFor="gh-token" className="text-xs text-muted">
             توکن دقیق (Fine-grained) فقط برای همین مخزن
           </label>
-          <input id="gh-token" dir="ltr" {...passwordProps(show)} className={inputClass} value={token} onChange={(e) => setToken(e.target.value)} />
+          <input
+            id="gh-token"
+            dir="ltr"
+            {...passwordProps(show)}
+            className={inputClass}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
           <label htmlFor="gh-pass" className="text-xs text-muted">
             رمز فایل (در همهٔ دستگاه‌ها یکی باشد، حداقل {formatNumber(MIN_PASSWORD_LENGTH)} نویسه)
           </label>
-          <input id="gh-pass" dir="ltr" {...passwordProps(show)} className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input
+            id="gh-pass"
+            dir="ltr"
+            {...passwordProps(show)}
+            className={inputClass}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
           <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} className="size-4" />
+            <input
+              type="checkbox"
+              checked={show}
+              onChange={(e) => setShow(e.target.checked)}
+              className="size-4"
+            />
             نشان دادن توکن و رمز
           </label>
           <p className="text-xs leading-5 text-muted">
-            <span className="font-bold">رمز قابل بازیابی نیست.</span> توکن و رمز فقط روی همین دستگاه می‌مانند و جزو پشتیبان یا
-            همگام‌سازی نیستند. اگر گوشی گم شد، توکن را در گیت‌هاب باطل کن.
+            <span className="font-bold">رمز قابل بازیابی نیست.</span> توکن و رمز فقط روی همین دستگاه
+            می‌مانند و جزو پشتیبان یا همگام‌سازی نیستند. اگر گوشی گم شد، توکن را در گیت‌هاب باطل کن.
           </p>
-          <button type="button" disabled={busy} onClick={() => void connect()} className={`${buttonClass} bg-primary text-on-primary`}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void connect()}
+            className={`${buttonClass} bg-primary text-on-primary`}
+          >
             {busy ? "در حال اتصال…" : "اتصال و همگام‌سازی"}
           </button>
         </div>
@@ -140,48 +179,83 @@ export function GithubSyncSettings() {
                 ? status.message
                 : status.phase === "error"
                   ? status.message
-                  : [status.message, lastSyncAt ? `آخرین همگام‌سازی: ${timeText(lastSyncAt)}` : "هنوز همگام نشده."].filter(Boolean).join(" ")}
+                  : [
+                      status.message,
+                      lastSyncAt ? `آخرین همگام‌سازی: ${timeText(lastSyncAt)}` : "هنوز همگام نشده.",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
           </p>
 
           {status.phase === "choice" ? (
             <div className="flex flex-col gap-2 rounded-xl bg-bg p-3">
               <p className="text-xs leading-5 text-muted">
-                <span className="font-bold">مثل ابر شود:</span> این دستگاه دقیقاً مثل فایل روی گیت‌هاب می‌شود (برای دستگاه تازه این را بزن).
+                <span className="font-bold">مثل ابر شود:</span> این دستگاه دقیقاً مثل فایل روی
+                گیت‌هاب می‌شود (برای دستگاه تازه این را بزن).
                 <br />
-                <span className="font-bold">ادغام:</span> داده‌های هر دو یکی می‌شوند، و مقدار پیش‌فرض این دستگاه ممکن است روی فایل بنشیند.
+                <span className="font-bold">ادغام:</span> داده‌های هر دو یکی می‌شوند، و مقدار
+                پیش‌فرض این دستگاه ممکن است روی فایل بنشیند.
               </p>
               <div className="flex gap-2">
-                <button type="button" disabled={busy} onClick={() => void choose("replace")} className={`${buttonClass} flex-1 bg-primary text-on-primary`}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void choose("replace")}
+                  className={`${buttonClass} flex-1 bg-primary text-on-primary`}
+                >
                   مثل ابر شود
                 </button>
-                <button type="button" disabled={busy} onClick={() => void choose("merge")} className={`${buttonClass} flex-1 border border-line bg-surface`}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void choose("merge")}
+                  className={`${buttonClass} flex-1 border border-line bg-surface`}
+                >
                   ادغام
                 </button>
               </div>
             </div>
           ) : (
-            <button type="button" disabled={status.phase === "syncing"} onClick={() => void syncNow()} className={`${buttonClass} border border-line bg-surface`}>
+            <button
+              type="button"
+              disabled={status.phase === "syncing"}
+              onClick={() => void syncNow()}
+              className={`${buttonClass} border border-line bg-surface`}
+            >
               همگام‌سازی الان
             </button>
           )}
 
           {confirmOff ? (
             <div className="flex gap-2">
-              <button type="button" onClick={disconnect} className={`${buttonClass} flex-1 bg-danger text-on-primary`}>
+              <button
+                type="button"
+                onClick={disconnect}
+                className={`${buttonClass} flex-1 bg-danger text-on-primary`}
+              >
                 قطع کن
               </button>
-              <button type="button" onClick={() => setConfirmOff(false)} className={`${buttonClass} flex-1 border border-line bg-surface`}>
+              <button
+                type="button"
+                onClick={() => setConfirmOff(false)}
+                className={`${buttonClass} flex-1 border border-line bg-surface`}
+              >
                 انصراف
               </button>
             </div>
           ) : (
-            <button type="button" onClick={() => setConfirmOff(true)} className={`${buttonClass} text-danger`}>
+            <button
+              type="button"
+              onClick={() => setConfirmOff(true)}
+              className={`${buttonClass} text-danger`}
+            >
               قطع اتصال این دستگاه
             </button>
           )}
           {confirmOff ? (
             <p className="text-xs leading-5 text-muted">
-              توکن و رمز از این دستگاه پاک می‌شوند. داده‌های اینجا و فایل روی گیت‌هاب سر جایشان می‌مانند.
+              توکن و رمز از این دستگاه پاک می‌شوند. داده‌های اینجا و فایل روی گیت‌هاب سر جایشان
+              می‌مانند.
             </p>
           ) : null}
         </div>
