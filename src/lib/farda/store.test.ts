@@ -1,17 +1,28 @@
 import { beforeEach, describe, it } from "node:test";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 import assert from "node:assert/strict";
 import { basketTotal, categoryTotals, portionsPerUnit } from "./catalog.ts";
 import { effectiveOverrides, effectiveRate } from "./usd.ts";
 import { monthDaysOfKey } from "./calendar.ts";
 import { monthlyQty, type Schedule } from "./schedule.ts";
 import { resolveItems, visibleItems } from "./items.ts";
-import { usePlan } from "./store.ts";
+import { useMonthDays, usePlan } from "./store.ts";
 
 const state = () => usePlan.getState();
 const merge = (persisted: unknown) => usePlan.persist.getOptions().merge!(persisted, state()) as ReturnType<typeof state>;
 const weekly: Schedule = { qty: 1, recurrence: { kind: "weekdays", days: [0, 2] } };
 
 beforeEach(() => state().reset());
+
+describe("month days during server rendering", () => {
+  it("does not read the device-local date before the component mounts", () => {
+    function Probe() {
+      return createElement("span", null, JSON.stringify(useMonthDays()));
+    }
+    assert.equal(renderToString(createElement(Probe)), "<span>[]</span>");
+  });
+});
 
 describe("hiding built-in items", () => {
   it("hides, shows and ignores custom or unknown ids", () => {

@@ -122,7 +122,7 @@ export function BasketView() {
   const shownTotal = useCountUp(total);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 pb-28">
       {panelOpen ? (
         <BasketPanel
           categories={panelCategories}

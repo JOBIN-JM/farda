@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
@@ -832,9 +832,13 @@ export function useEffectiveOverrides(): PriceOverrides {
 
 /** Days of the current Persian month. */
 export function useMonthDays(): DayKey[] {
-  // Scheduled items are empty on the first render, so server and client markup agree.
-  const [monthKey] = useState(() => monthKeyOf(todayKey()));
-  return useMemo(() => monthDaysOfKey(monthKey), [monthKey]);
+  // The local date can differ between the server and device. Read it only after mount
+  // so scheduled quantities are identical during server rendering and hydration.
+  const [monthKey, setMonthKey] = useState<string | null>(null);
+  useEffect(() => {
+    setMonthKey(monthKeyOf(todayKey()));
+  }, []);
+  return useMemo(() => (monthKey ? monthDaysOfKey(monthKey) : []), [monthKey]);
 }
 
 /**

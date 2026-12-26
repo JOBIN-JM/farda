@@ -133,7 +133,7 @@ export function AppShell() {
   return (
     <div className="min-h-dvh bg-bg text-ink">
       <header className="sticky top-0 z-30 h-16 border-b border-line bg-bg/95 backdrop-blur">
-        <div className="mx-auto flex h-full w-full max-w-xl items-center justify-between px-4">
+        <div className="mx-auto flex h-full w-full max-w-4xl items-center justify-between px-4">
           <h1 className="text-xl font-extrabold">{title}</h1>
           <div className="flex items-center gap-2">
             <p className="rounded-full border border-line bg-surface px-3 py-1 text-label text-muted tabular-nums">
@@ -151,7 +151,7 @@ export function AppShell() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-xl px-4 pt-4 pb-nav">
+      <main className="mx-auto w-full max-w-4xl px-4 pt-4 pb-nav">
         <div key={settingsOpen ? "settings" : tab} className="view-enter">
           {settingsOpen ? (
             <SettingsView />
@@ -190,7 +190,7 @@ export function AppShell() {
           event.stopPropagation();
         }}
       >
-        <div className="mx-auto grid w-full max-w-xl grid-cols-5">
+        <div className="mx-auto grid w-full max-w-4xl grid-cols-5">
           {TABS.map((item) => {
             const Icon = item.icon;
             const active = !settingsOpen && tab === item.id;

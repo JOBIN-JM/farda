@@ -194,6 +194,7 @@ export function ReportView() {
                       stroke={series.key === "saved" ? "var(--color-primary)" : undefined}
                       strokeWidth={series.key === "saved" ? 1 : 0}
                       radius={[6, 6, 0, 0]}
+                      maxBarSize={56}
                       isAnimationActive={!reduceMotion}
                     >
                       {chart.map((row) => (

@@ -35,7 +35,7 @@ export function TodayCard({
         : 0;
   const ring = 2 * Math.PI * 42;
 
-  const tile = "rounded-xl bg-bg px-2 py-3 text-center";
+  const tile = "rounded-xl border border-line bg-bg px-2 py-3 text-center";
   return (
     <>
       <Card>
@@ -46,7 +46,8 @@ export function TodayCard({
 
         {budget ? (
           <>
-            <div className="mt-3 flex items-center justify-between gap-3">
+            <div className="mt-3 rounded-2xl bg-bg p-3">
+              <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className={`text-sm ${over ? "font-bold text-danger" : "text-muted"}`}>
                   {over ? "بیشتر از بودجه امروز خرج شده" : "برای امروز می‌ماند"}
@@ -84,6 +85,7 @@ export function TodayCard({
                 <span className="absolute inset-0 flex items-center justify-center text-sm font-bold tabular-nums">
                   {formatPercent(Math.round(used * 100))}
                 </span>
+              </div>
               </div>
             </div>
             <BudgetNotes budget={budget} isToday />
@@ -141,7 +143,7 @@ export function TodayCard({
 
         <button
           type="button"
-          className="mt-2 min-h-11 text-sm font-bold text-primary"
+          className="mt-2 flex min-h-11 w-full items-center justify-center rounded-xl border border-line text-sm font-bold text-primary"
           onClick={onOpenCalendar}
         >
           ثبت برای روز دیگر یا دیدن خرج‌ها
@@ -151,7 +153,8 @@ export function TodayCard({
       <button
         type="button"
         onClick={() => setAdding(true)}
-        className="fixed end-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex min-h-12 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-on-primary shadow-lg"
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex min-h-12 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-on-primary shadow-lg"
+        style={{ insetInlineEnd: "max(1rem, calc((100vw - 56rem) / 2 + 1rem))" }}
       >
         <Plus className="size-5" />
         ثبت خرج

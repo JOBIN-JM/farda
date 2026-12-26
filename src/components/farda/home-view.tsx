@@ -70,11 +70,15 @@ export function HomeView({
     plan && goal && plan.future > 0 ? Math.min(100, (goal.saved / plan.future) * 100) : 0;
 
   return (
-    <div className="flex flex-col gap-4 pb-16">
+    <div className="grid grid-cols-1 gap-4 pb-16 md:grid-cols-2">
       {today ? (
-        <TodayCard today={today} onOpenCalendar={onOpenCalendar} />
+        <div className="md:col-span-2">
+          <TodayCard today={today} onOpenCalendar={onOpenCalendar} />
+        </div>
       ) : (
-        <Skeleton className="h-64" />
+        <div className="md:col-span-2">
+          <Skeleton className="h-64" />
+        </div>
       )}
 
       <Card>
@@ -192,7 +196,7 @@ export function HomeView({
         </Card>
       )}
 
-      <Card>
+      <Card className="md:col-span-2">
         <h2 className="text-title font-bold">سبد همین خانه، سال بعد</h2>
         <p className="mt-1 text-label text-muted">
           با تورم رسمی {formatPercent(householdInflation)} و همین بودجه
