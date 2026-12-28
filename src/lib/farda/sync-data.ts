@@ -9,6 +9,7 @@ import type { Purchase } from "./purchases.ts";
 import type { Schedule } from "./schedule.ts";
 import type { StockCount } from "./stock.ts";
 import type { Goal } from "./store.ts";
+import type { FamilyMember } from "./family.ts";
 import type { UsdPrices } from "./usd.ts";
 
 /**
@@ -38,6 +39,7 @@ export type SyncData = {
   householdInflation: number;
   goals: Goal[];
   activeGoalId: string;
+  familyMembers: FamilyMember[];
 };
 
 export const SYNC_FIELDS = [
@@ -62,6 +64,7 @@ export const SYNC_FIELDS = [
   "householdInflation",
   "goals",
   "activeGoalId",
+  "familyMembers",
 ] as const satisfies readonly (keyof SyncData)[];
 
 /** The synced part of a bigger object (the plan store's state). A copy, so later changes do not reach it. */
