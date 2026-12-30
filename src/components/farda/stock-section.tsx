@@ -6,6 +6,8 @@ import { formatDecimal, formatNumber, formatToman, parseDecimal } from "@/lib/fa
 import type { Purchase, PurchaseDraft, PurchaseUnit } from "@/lib/farda/purchases";
 import type { Schedule } from "@/lib/farda/schedule";
 import { flowsFor, type StockCount } from "@/lib/farda/stock";
+import { createFamilyUsage, type FamilyMember } from "@/lib/farda/family";
+import { oneOffsOn, type OneOffUse } from "@/lib/farda/one-off";
 import { boughtDraft, convertQty, stockRows, toStockBase, type StockRow } from "@/lib/farda/stock-view";
 import { weekSuggestion } from "@/lib/farda/weekly";
 
@@ -119,6 +121,8 @@ export function StockSection({
   monthly,
   currentPrice,
   today,
+  familyMembers,
+  oneOffs,
   onSetStock,
   onBuy,
 }: {
@@ -133,6 +137,8 @@ export function StockSection({
   monthly: Record<string, number>;
   currentPrice: (item: CatalogItem) => number;
   today: DayKey;
+  familyMembers: FamilyMember[];
+  oneOffs: OneOffUse[];
   onSetStock: (id: string, base: number) => void;
   onBuy: (draft: PurchaseDraft) => void;
 }) {
@@ -141,9 +147,19 @@ export function StockSection({
   const [which, setWhich] = useState<"rest" | "next">(weekdayOf(today) === 6 ? "next" : "rest");
   const [editingId, setEditingId] = useState<string | null>(null);
 
+  const familyUsage = useMemo(() => createFamilyUsage(familyMembers), [familyMembers]);
   const flows = useMemo(
-    () => flowsFor({ items, schedules, fixedQty: qty, counts, purchases }),
-    [items, schedules, qty, counts, purchases],
+    () =>
+      flowsFor({ items, schedules, fixedQty: qty, counts, purchases }).map((flow) => ({
+        ...flow,
+        usage: (day: DayKey) =>
+          flow.usage(day) +
+          familyUsage(flow.item.id, day) +
+          oneOffsOn(oneOffs, day)
+            .filter((use) => use.itemId === flow.item.id)
+            .reduce((sum, use) => sum + use.qty, 0),
+      })),
+    [items, schedules, qty, counts, purchases, familyUsage, oneOffs],
   );
   // The list of stock is only worked out while the card is open; the shopping list above it is always needed.
   const rows = useMemo(() => (open ? stockRows(flows, monthly, today) : []), [open, flows, monthly, today]);

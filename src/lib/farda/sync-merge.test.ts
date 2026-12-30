@@ -138,3 +138,11 @@ test("a fresh device that counts as newer puts its own default quantities over t
   const lines = summarizeChanges(fresh, file);
   assert.equal(lines.find((line) => line.field === "qty")?.changed, 2);
 });
+
+test("family members added on different devices are both kept", () => {
+  const base = start();
+  const local = { ...base, familyMembers: [{ id: "local", name: "نفر محلی", schedules: {} }] };
+  const remote = { ...base, familyMembers: [{ id: "remote", name: "نفر دور", schedules: {} }] };
+  const merged = mergeSyncData(base, local, remote, true);
+  assert.deepEqual(merged.familyMembers.map((member) => member.id).sort(), ["local", "remote"]);
+});

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CATALOG } from "./catalog.ts";
+import { createFamilyUsage, type FamilyMember } from "./family.ts";
 import { flowsFor } from "./stock.ts";
 import { suggestRange, weekRange, weekSuggestion } from "./weekly.ts";
 
@@ -50,4 +51,31 @@ test("on a Friday the rest of the week is empty", () => {
 test("services never appear", () => {
   const lines = suggestRange(flows({ fixedQty: { "net-50": 1 } }), "2026-11-14", "2026-11-20");
   assert.equal(lines.some((l) => l.id === "net-50"), false);
+});
+
+test("weekly need includes the schedules of every family member", () => {
+  const members: FamilyMember[] = [
+    {
+      id: "member-one",
+      name: "نفر اول",
+      schedules: {
+        eggs: { recurrence: { kind: "weekdays", days: [0, 1, 2, 3, 4, 5, 6] }, qty: 2 },
+      },
+    },
+    {
+      id: "member-two",
+      name: "نفر دوم",
+      schedules: {
+        eggs: { recurrence: { kind: "weekdays", days: [0, 1, 2, 3, 4, 5, 6] }, qty: 1 },
+      },
+    },
+  ];
+  const familyUsage = createFamilyUsage(members);
+  const familyFlows = flows({}).map((flow) => ({
+    ...flow,
+    usage: (day: Parameters<typeof familyUsage>[1]) => familyUsage(flow.item.id, day),
+  }));
+  const [eggs] = suggestRange(familyFlows, "2026-11-14", "2026-11-20").filter((line) => line.id === "eggs");
+  assert.equal(eggs.need, 21);
+  assert.equal(eggs.buy, 21);
 });

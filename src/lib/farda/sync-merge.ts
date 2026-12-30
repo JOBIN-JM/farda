@@ -94,7 +94,7 @@ export function mergeSyncData(base: SyncData | null, local: SyncData, remote: Sy
     (mergeEntry(b[key], local[key], remote[key], localNewer) ?? local[key]) as SyncData[K];
   const map = <K extends "qty" | "schedules" | "itemEdits" | "priceOverrides" | "usdPrices" | "stockCounts" | "history">(key: K): SyncData[K] =>
     mergeMap(record(b[key]), record(local[key]), record(remote[key]), localNewer) as SyncData[K];
-  const list = <K extends "customItems" | "goals" | "expenses" | "purchases" | "priceLog" | "oneOffs">(key: K): SyncData[K] =>
+  const list = <K extends "customItems" | "goals" | "expenses" | "purchases" | "priceLog" | "oneOffs" | "familyMembers">(key: K): SyncData[K] =>
     mergeById(withId(b[key]), withId(local[key]), withId(remote[key]), localNewer) as SyncData[K];
   const set = <K extends "hiddenItems" | "smsSeen" | "reviewedDays">(key: K): SyncData[K] =>
     mergeSet(strings(b[key]), strings(local[key]), strings(remote[key])) as SyncData[K];
@@ -124,6 +124,7 @@ export function mergeSyncData(base: SyncData | null, local: SyncData, remote: Sy
     householdInflation: scalar("householdInflation"),
     goals: list("goals"),
     activeGoalId: scalar("activeGoalId"),
+    familyMembers: list("familyMembers"),
   };
 }
 
@@ -149,6 +150,7 @@ const LABELS: Partial<Record<keyof SyncData, string>> = {
   householdInflation: "تورم خانه",
   goals: "هدف‌ها",
   activeGoalId: "هدف فعال",
+  familyMembers: "اعضای خانواده و برنامه مصرف",
 };
 
 function countDifference(before: Map<string, unknown>, after: Map<string, unknown>) {

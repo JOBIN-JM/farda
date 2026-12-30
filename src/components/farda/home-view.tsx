@@ -1,4 +1,4 @@
-import { Target } from "lucide-react";
+import { Target, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   formatCompact,
@@ -19,9 +19,11 @@ import { useCountUp } from "./use-count-up";
 export function HomeView({
   onOpenGoal,
   onOpenCalendar,
+  onOpenFamily,
 }: {
   onOpenGoal: () => void;
   onOpenCalendar: () => void;
+  onOpenFamily: () => void;
 }) {
   const { budget, basket, save, left, paid, discounts } = useMonthPool();
   const setBudget = usePlan((s) => s.setBudget);
@@ -195,6 +197,21 @@ export function HomeView({
           />
         </Card>
       )}
+
+      <button
+        type="button"
+        onClick={onOpenFamily}
+        className="flex min-h-14 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-2.5 text-start transition-colors hover:border-primary/50 md:col-span-2"
+      >
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          <Users className="size-5" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold">همراهان</span>
+          <span className="block text-xs text-muted">برنامه مصرف و موجودی مشترک</span>
+        </span>
+        <span className="shrink-0 text-xs font-bold text-primary">مدیریت</span>
+      </button>
 
       <Card className="md:col-span-2">
         <h2 className="text-title font-bold">سبد همین خانه، سال بعد</h2>

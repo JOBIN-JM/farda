@@ -5,6 +5,7 @@ import { formatCompact, formatNumber } from "@/lib/farda/format";
 import { CATEGORY_COLORS } from "./item-picker";
 
 export type PanelCategory = { id: CategoryId; label: string; count: number; total: number };
+export type PanelMember = { id: string; name: string; count: number };
 
 /**
  * A panel that slides in from the side of the basket with the categories, each in its own colour with how
@@ -15,11 +16,15 @@ export type PanelCategory = { id: CategoryId; label: string; count: number; tota
  */
 export function BasketPanel({
   categories,
+  members,
   onPick,
+  onPickMember,
   onClose,
 }: {
   categories: PanelCategory[];
+  members: PanelMember[];
   onPick: (id: CategoryId) => void;
+  onPickMember: (id: string) => void;
   onClose: () => void;
 }) {
   const titleId = useId();
@@ -113,6 +118,30 @@ export function BasketPanel({
             })}
           </ul>
         </nav>
+        {members.length > 0 ? (
+          <section>
+            <h3 className="mb-2 text-sm font-bold">برنامه همراهان</h3>
+            <ul className="flex flex-col gap-2">
+              {members.map((member) => (
+                <li key={member.id}>
+                  <button
+                    type="button"
+                    onClick={() => leave(() => onPickMember(member.id))}
+                    className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 text-start"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary">
+                      {member.name.slice(0, 1)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold">{member.name}</span>
+                      <span className="block text-xs text-muted">{formatNumber(member.count)} قلم در برنامه</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </aside>
     </div>
   );

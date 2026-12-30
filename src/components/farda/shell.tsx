@@ -18,6 +18,7 @@ import { useGithubAutoSync } from "@/lib/farda/use-github-sync";
 import { usePriceFeed } from "@/lib/farda/use-price-feed";
 import { BasketView } from "./basket-view";
 import { CalendarView } from "./calendar-view";
+import { FamilyView } from "./family-view";
 import { GoalView } from "./goal-view";
 import { HomeView } from "./home-view";
 import { ReminderPrompt } from "./reminder-prompt";
@@ -37,6 +38,7 @@ type TabId = (typeof TABS)[number]["id"];
 export function AppShell() {
   const [tab, setTab] = useState<TabId>("home");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [familyOpen, setFamilyOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const qty = usePlan((s) => s.qty);
   const schedules = usePlan((s) => s.schedules);
@@ -46,6 +48,7 @@ export function AppShell() {
   const hiddenItems = usePlan((s) => s.hiddenItems);
   const purchases = usePlan((s) => s.purchases);
   const stockCounts = usePlan((s) => s.stockCounts);
+  const familyMembers = usePlan((s) => s.familyMembers);
   const feed = usePlan((s) => s.feed);
   const priceDate = usePriceDate();
   const goals = usePlan((s) => s.goals);
@@ -89,19 +92,23 @@ export function AppShell() {
     goals,
     purchases,
     stockCounts,
+    familyMembers,
     recordMonth,
   ]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [tab, settingsOpen]);
+  }, [tab, settingsOpen, familyOpen]);
 
   const openTab = (id: TabId) => {
     setSettingsOpen(false);
+    setFamilyOpen(false);
     setTab(id);
   };
   const title = settingsOpen
     ? "تنظیمات"
+    : familyOpen
+      ? "همراهان"
     : tab === "home"
       ? "فردا"
       : TABS.find((item) => item.id === tab)?.label;
@@ -152,15 +159,18 @@ export function AppShell() {
       </header>
 
       <main className="mx-auto w-full max-w-4xl px-4 pt-4 pb-nav">
-        <div key={settingsOpen ? "settings" : tab} className="view-enter">
+        <div key={settingsOpen ? "settings" : familyOpen ? "family" : tab} className="view-enter">
           {settingsOpen ? (
             <SettingsView />
+          ) : familyOpen ? (
+            <FamilyView onBack={() => setFamilyOpen(false)} onOpenBasket={() => openTab("basket")} />
           ) : (
             <>
               {tab === "home" ? (
                 <HomeView
                   onOpenGoal={() => setTab("goal")}
                   onOpenCalendar={() => setTab("calendar")}
+                  onOpenFamily={() => setFamilyOpen(true)}
                 />
               ) : null}
               {tab === "basket" ? <BasketView /> : null}

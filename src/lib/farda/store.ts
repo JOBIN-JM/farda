@@ -49,9 +49,10 @@ import {
 import { priceAfterPurchase } from "./purchase-price.ts";
 import { cleanStockCount, cleanStockCounts, flowsFor, tracksStock, type StockCount } from "./stock.ts";
 import { forecastMonth, type MonthForecast } from "./forecast.ts";
-import { addOneOffsToMonthly, buildOneOff, cleanOneOffs, type OneOffUse } from "./one-off.ts";
+import { addOneOffsToMonthly, buildOneOff, cleanOneOffs, oneOffsOn, type OneOffUse } from "./one-off.ts";
 import { cleanSmsSeen } from "./sms.ts";
 import type { SyncData } from "./sync-data.ts";
+import { cleanFamilyMembers, createFamilyUsage, familyMonthlyQty, type FamilyMember } from "./family.ts";
 import { addPriceLogEntry, cleanPriceLog, cleanPriceLogEntry, type PriceLogEntry } from "./price-log.ts";
 
 export type Goal = {
@@ -106,6 +107,7 @@ type Persisted = {
   householdInflation: number;
   goals: Goal[];
   activeGoalId: string;
+  familyMembers: FamilyMember[];
 };
 
 function newId(): string {
@@ -200,6 +202,7 @@ function freshPersisted(): Persisted {
     householdInflation: 71.4,
     goals: [goal],
     activeGoalId: goal.id,
+    familyMembers: [],
   };
 }
 
@@ -275,6 +278,10 @@ type Plan = Persisted & {
   selectGoal: (id: string) => void;
   checkIn: (id: string, monthKey: string) => void;
   undoCheckIn: (id: string, monthKey: string) => void;
+  addFamilyMember: (name: string) => string | null;
+  renameFamilyMember: (id: string, name: string) => void;
+  removeFamilyMember: (id: string) => void;
+  setFamilySchedule: (memberId: string, itemId: string, schedule: Schedule | null) => void;
   reset: () => void;
 };
 
@@ -331,6 +338,7 @@ function cleanSaved<T extends Persisted>(saved: Partial<Persisted>, current: T):
       typeof saved.householdInflation === "number" ? saved.householdInflation : current.householdInflation,
     goals,
     activeGoalId,
+    familyMembers: cleanFamilyMembers(saved.familyMembers, items),
   };
 }
 
@@ -548,6 +556,12 @@ export const usePlan = create<Plan>()(
         const usdPrices = { ...state.usdPrices };
         // Without a consumption unit a schedule has no meaning; a new base price replaces any quick edit.
         if (!next.portion) delete schedules[id];
+        const familyMembers = !next.portion
+          ? state.familyMembers.map((member) => {
+              const { [id]: _removed, ...rest } = member.schedules;
+              return { ...member, schedules: rest };
+            })
+          : state.familyMembers;
         if (next.price !== existing.price) {
           delete priceOverrides[id];
           delete usdPrices[id];
@@ -555,6 +569,7 @@ export const usePlan = create<Plan>()(
         set({
           customItems: state.customItems.map((item) => (item.id === id ? next : item)),
           schedules,
+          familyMembers,
           priceOverrides,
           usdPrices,
         });
@@ -575,6 +590,10 @@ export const usePlan = create<Plan>()(
           usdPrices,
           stockCounts,
           oneOffs: state.oneOffs.filter((use) => use.itemId !== id),
+          familyMembers: state.familyMembers.map((member) => {
+            const { [id]: _removed, ...rest } = member.schedules;
+            return { ...member, schedules: rest };
+          }),
         });
       },
       editItem: (id, draft) => {
@@ -590,15 +609,28 @@ export const usePlan = create<Plan>()(
         const schedules = { ...state.schedules };
         const next = resolveItems([], itemEdits).find((item) => item.id === id);
         if (!next?.portion) delete schedules[id];
-        set({ itemEdits, schedules });
+        const familyMembers = !next?.portion
+          ? state.familyMembers.map((member) => {
+              const { [id]: _removed, ...rest } = member.schedules;
+              return { ...member, schedules: rest };
+            })
+          : state.familyMembers;
+        set({ itemEdits, schedules, familyMembers });
       },
       resetItem: (id) => {
         const state = get();
         if (!(id in state.itemEdits)) return;
         const { [id]: _edit, ...itemEdits } = state.itemEdits;
         const schedules = { ...state.schedules };
-        if (!resolveItems([], itemEdits).find((item) => item.id === id)?.portion) delete schedules[id];
-        set({ itemEdits, schedules });
+        const restored = resolveItems([], itemEdits).find((item) => item.id === id);
+        if (!restored?.portion) delete schedules[id];
+        const familyMembers = !restored?.portion
+          ? state.familyMembers.map((member) => {
+              const { [id]: _removed, ...rest } = member.schedules;
+              return { ...member, schedules: rest };
+            })
+          : state.familyMembers;
+        set({ itemEdits, schedules, familyMembers });
       },
       hideItem: (id) => {
         const hiddenItems = hideItemId(get().hiddenItems, id);
@@ -635,19 +667,20 @@ export const usePlan = create<Plan>()(
         const state = get();
         const items = currentItems(state);
         const monthDaysOfThisMonth = monthDaysOfKey(monthKey);
-        const monthly = addOneOffsToMonthly(
-          monthlyQty(state.qty, state.schedules, monthDaysOfThisMonth, portionsPerUnit(items)),
-          state.oneOffs,
-          monthDaysOfThisMonth,
-          portionsPerUnit(items),
-        );
+        const baseMonthly = monthlyQty(state.qty, state.schedules, monthDaysOfThisMonth, portionsPerUnit(items));
+        const monthly = { ...baseMonthly };
+        for (const [id, amount] of Object.entries(familyMonthlyQty(state.familyMembers, monthDaysOfThisMonth, items))) {
+          monthly[id] = (monthly[id] ?? 0) + amount;
+        }
+        const withOneOffs = addOneOffsToMonthly(monthly, state.oneOffs, monthDaysOfThisMonth, portionsPerUnit(items));
         const shown = visibleItems(items, state.hiddenItems);
         const rate = effectiveRate(state.usdRateManual, state.feed?.usd);
         const overrides = effectiveOverrides(state.priceOverrides, state.usdPrices, rate?.rate ?? null);
-        const planned = basketTotal(monthly, overrides, state.feed?.prices, shown);
+        const planned = basketTotal(withOneOffs, overrides, state.feed?.prices, shown);
+        const familyUsage = createFamilyUsage(state.familyMembers);
         const forecast = forecastMonth({
           items: shown,
-          planned: monthly,
+          planned: withOneOffs,
           monthDays: monthDaysOfKey(monthKey),
           purchases: state.purchases,
           flows: flowsFor({
@@ -656,14 +689,17 @@ export const usePlan = create<Plan>()(
             fixedQty: state.qty,
             counts: state.stockCounts,
             purchases: state.purchases,
-          }),
+          }).map((flow) => ({
+            ...flow,
+            usage: (day: DayKey) => flow.usage(day) + familyUsage(flow.item.id, day) + oneOffsOn(state.oneOffs, day).filter((use) => use.itemId === flow.item.id).reduce((sum, use) => sum + use.qty, 0),
+          })),
           overrides,
           feedPrices: state.feed?.prices,
         });
         // A month with no purchase is saved exactly as before: the forecast is then the plan.
         const basket = forecast.total;
         const bought = forecast.paid > 0 || forecast.discounts > 0;
-        const lines = snapshotItems(monthly, overrides, state.feed?.prices, shown);
+        const lines = snapshotItems(withOneOffs, overrides, state.feed?.prices, shown);
         const saved = state.goals.reduce(
           (sum, goal) =>
             goal.checkInKey === monthKey
@@ -755,6 +791,34 @@ export const usePlan = create<Plan>()(
           ),
         });
       },
+      addFamilyMember: (name) => {
+        const cleanName = typeof name === "string" ? name.trim().slice(0, 40) : "";
+        const state = get();
+        if (!cleanName || state.familyMembers.length >= 30) return null;
+        const id = newId();
+        set({ familyMembers: [...state.familyMembers, { id, name: cleanName, schedules: {} }] });
+        return id;
+      },
+      renameFamilyMember: (id, name) => {
+        const cleanName = typeof name === "string" ? name.trim().slice(0, 40) : "";
+        if (!cleanName) return;
+        set({ familyMembers: get().familyMembers.map((member) => member.id === id ? { ...member, name: cleanName } : member) });
+      },
+      removeFamilyMember: (id) => set({ familyMembers: get().familyMembers.filter((member) => member.id !== id) }),
+      setFamilySchedule: (memberId, itemId, schedule) => {
+        const state = get();
+        const item = currentItems(state).find((entry) => entry.id === itemId && entry.portion);
+        if (!item || !state.familyMembers.some((member) => member.id === memberId)) return;
+        const cleaned = schedule === null ? null : cleanSchedule(schedule);
+        if (schedule !== null && !cleaned) return;
+        set({ familyMembers: state.familyMembers.map((member) => {
+          if (member.id !== memberId) return member;
+          const schedules = { ...member.schedules };
+          if (cleaned) schedules[itemId] = cleaned;
+          else delete schedules[itemId];
+          return { ...member, schedules };
+        }) });
+      },
       // The feed is shared data, not the user's plan, so a reset keeps it.
       reset: () => set({ ...freshPersisted(), feed: get().feed }),
     }),
@@ -786,6 +850,7 @@ export const usePlan = create<Plan>()(
         householdInflation: state.householdInflation,
         goals: state.goals,
         activeGoalId: state.activeGoalId,
+        familyMembers: state.familyMembers,
       }),
       merge: (persisted, current) => {
         if (!persisted || typeof persisted !== "object") return current;
@@ -849,12 +914,16 @@ export function useMonthlyQty(): Record<string, number> {
   const qty = usePlan((s) => s.qty);
   const schedules = usePlan((s) => s.schedules);
   const oneOffs = usePlan((s) => s.oneOffs);
+  const familyMembers = usePlan((s) => s.familyMembers);
   const items = useItems();
   const days = useMonthDays();
-  return useMemo(
-    () => addOneOffsToMonthly(monthlyQty(qty, schedules, days, portionsPerUnit(items)), oneOffs, days, portionsPerUnit(items)),
-    [qty, schedules, oneOffs, items, days],
-  );
+  return useMemo(() => {
+    const base = monthlyQty(qty, schedules, days, portionsPerUnit(items));
+    const family = familyMonthlyQty(familyMembers, days, items);
+    const combined = { ...base };
+    for (const [id, amount] of Object.entries(family)) combined[id] = (combined[id] ?? 0) + amount;
+    return addOneOffsToMonthly(combined, oneOffs, days, portionsPerUnit(items));
+  }, [qty, schedules, oneOffs, familyMembers, items, days]);
 }
 
 /**
@@ -866,16 +935,22 @@ export function useMonthForecast(): MonthForecast & { planned: number } {
   const schedules = usePlan((s) => s.schedules);
   const purchases = usePlan((s) => s.purchases);
   const counts = usePlan((s) => s.stockCounts);
+  const familyMembers = usePlan((s) => s.familyMembers);
+  const oneOffs = usePlan((s) => s.oneOffs);
   const feedPrices = usePlan((s) => s.feed?.prices);
   const overrides = useEffectiveOverrides();
   const monthly = useMonthlyQty();
   const items = useVisibleItems();
   const days = useMonthDays();
   return useMemo(() => {
-    const flows = flowsFor({ items, schedules, fixedQty: qty, counts, purchases });
+    const familyUsage = createFamilyUsage(familyMembers);
+    const flows = flowsFor({ items, schedules, fixedQty: qty, counts, purchases }).map((flow) => ({
+      ...flow,
+      usage: (day: DayKey) => flow.usage(day) + familyUsage(flow.item.id, day) + oneOffsOn(oneOffs, day).filter((use) => use.itemId === flow.item.id).reduce((sum, use) => sum + use.qty, 0),
+    }));
     const forecast = forecastMonth({ items, planned: monthly, monthDays: days, purchases, flows, overrides, feedPrices });
     return { ...forecast, planned: basketTotal(monthly, overrides, feedPrices, items) };
-  }, [items, schedules, qty, counts, purchases, monthly, days, overrides, feedPrices]);
+  }, [items, schedules, qty, counts, purchases, familyMembers, oneOffs, monthly, days, overrides, feedPrices]);
 }
 
 /**
