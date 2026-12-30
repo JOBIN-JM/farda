@@ -108,7 +108,7 @@ export function AppShell() {
   const title = settingsOpen
     ? "تنظیمات"
     : familyOpen
-      ? "خانواده من"
+      ? "همراهان"
     : tab === "home"
       ? "فردا"
       : TABS.find((item) => item.id === tab)?.label;

@@ -151,8 +151,8 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
       <Card>
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-title font-bold">خانواده من</h2>
-            <p className="mt-1 text-sm text-muted">برنامه مصرف هر نفر جداست؛ موجودی خانه بین همه مشترک است.</p>
+            <h2 className="text-title font-bold">همراهان</h2>
+            <p className="mt-1 text-sm text-muted">برنامه مصرف هر همراه جداست؛ موجودی خانه بین همه مشترک است.</p>
           </div>
           <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-primary"><Users className="size-6" /></div>
         </div>
@@ -162,7 +162,7 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
         </div>
         {adding ? (
           <form onSubmit={addNewMember} className="mt-3 flex gap-2">
-            <input autoFocus className={inputClass} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder="نام عضو خانواده" aria-label="نام عضو خانواده" />
+            <input autoFocus className={inputClass} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder="نام همراه" aria-label="نام همراه" />
             <button type="submit" disabled={!name.trim() || members.length >= 30} className="min-h-11 shrink-0 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary disabled:opacity-40">ثبت</button>
           </form>
         ) : null}

@@ -345,6 +345,7 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
   const [today] = useState(() => todayKey());
   const [monthKey, setMonthKey] = useState(() => monthKeyOf(today));
   const [picked, setPicked] = useState<DayKey>(today);
+  const [detailsOpen, setDetailsOpen] = useState(true);
 
   const days = useMemo(() => monthDaysOfKey(monthKey), [monthKey]);
   const selected = days.includes(picked) ? picked : days[0];
@@ -389,6 +390,7 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
     const nextDays = monthDaysOfKey(next);
     setMonthKey(next);
     setPicked(nextDays.includes(today) ? today : nextDays[0]);
+    setDetailsOpen(true);
   }
 
   return (
@@ -448,13 +450,20 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
               <button
                 key={day}
                 type="button"
-                aria-pressed={isSelected}
+                aria-pressed={isSelected && detailsOpen}
                 aria-label={`${formatDayLabel(day)}${isToday ? "، امروز" : ""}، ${
                   count > 0 ? `${formatNumber(count)} مورد مصرف` : "بدون مصرف برنامه‌ریزی‌شده"
                 }${hasSpending ? (overspent ? "، خرج بیشتر از بودجه" : "، خرج ثبت شده") : ""}`}
-                onClick={() => setPicked(day)}
+                onClick={() => {
+                  if (day === selected) {
+                    setDetailsOpen((open) => !open);
+                  } else {
+                    setPicked(day);
+                    setDetailsOpen(true);
+                  }
+                }}
                 className={`${isToday ? "ring-2 ring-primary ring-offset-1 ring-offset-bg" : ""} flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border text-sm font-bold tabular-nums ${
-                  isSelected
+                  isSelected && detailsOpen
                     ? "border-primary bg-primary text-on-primary"
                     : isToday
                       ? "border-primary bg-surface text-primary"
@@ -471,7 +480,7 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
                 <span className="flex h-1 w-6 justify-center" aria-hidden="true">
                   {hasSpending ? (
                     <span
-                      className={`h-full rounded-full ${overspent && !isSelected ? "bg-danger" : "bg-current"}`}
+                      className={`h-full rounded-full ${overspent && !(isSelected && detailsOpen) ? "bg-danger" : "bg-current"}`}
                       style={{
                         width: `${30 + 70 * ((summary.perDay.get(day) ?? 0) / (summary.max || 1))}%`,
                       }}
@@ -484,6 +493,8 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
         </div>
       </div>
 
+      {detailsOpen ? (
+        <>
       <DayBudgetCard
         key={selected}
         day={selected}
@@ -508,6 +519,8 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
         onRemoveOneOff={removeOneOff}
         onOpenBasket={onOpenBasket}
       />
+        </>
+      ) : null}
     </div>
   );
 }

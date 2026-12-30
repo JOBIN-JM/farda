@@ -83,16 +83,6 @@ export function HomeView({
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={onOpenFamily}
-        className="flex min-h-20 items-center gap-3 rounded-card border border-line bg-surface p-4 text-start transition-colors hover:border-primary/50"
-      >
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-primary"><Users className="size-5" /></span>
-        <span className="min-w-0 flex-1"><span className="block font-bold">خانواده من</span><span className="mt-1 block text-sm text-muted">برنامه مصرف اعضا و موجودی مشترک خانه</span></span>
-        <span className="text-sm font-bold text-primary">مدیریت</span>
-      </button>
-
       <Card>
         <h2 className="text-title font-bold">بودجه این ماه</h2>
         <p className={`mt-2 text-hero font-extrabold tabular-nums ${over ? "text-danger" : ""}`}>
@@ -207,6 +197,21 @@ export function HomeView({
           />
         </Card>
       )}
+
+      <button
+        type="button"
+        onClick={onOpenFamily}
+        className="flex min-h-14 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-2.5 text-start transition-colors hover:border-primary/50 md:col-span-2"
+      >
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          <Users className="size-5" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold">همراهان</span>
+          <span className="block text-xs text-muted">برنامه مصرف و موجودی مشترک</span>
+        </span>
+        <span className="shrink-0 text-xs font-bold text-primary">مدیریت</span>
+      </button>
 
       <Card className="md:col-span-2">
         <h2 className="text-title font-bold">سبد همین خانه، سال بعد</h2>

@@ -31,6 +31,7 @@ import { ItemForm } from "./item-form";
 import { PriceEditor } from "./price-editor";
 import { PurchaseForm } from "./purchase-form";
 import { PurchaseHistory } from "./purchase-history";
+import { StockSection } from "./stock-section";
 import { ScheduleEditor } from "./schedule-editor";
 import { Stepper } from "./ui";
 import { useCountUp } from "./use-count-up";
@@ -59,6 +60,10 @@ export function BasketView() {
   const hideItem = usePlan((s) => s.hideItem);
   const showItem = usePlan((s) => s.showItem);
   const purchases = usePlan((s) => s.purchases);
+  const stockCounts = usePlan((s) => s.stockCounts);
+  const setStock = usePlan((s) => s.setStock);
+  const familyMembers = usePlan((s) => s.familyMembers);
+  const oneOffs = usePlan((s) => s.oneOffs);
   const priceLog = usePlan((s) => s.priceLog);
   const recordPrice = usePlan((s) => s.recordPrice);
   const addPurchase = usePlan((s) => s.addPurchase);
@@ -107,6 +112,17 @@ export function BasketView() {
       : [];
   });
 
+  const memberSections = familyMembers.map((member) => ({
+    ...member,
+    plannedItems: Object.entries(member.schedules)
+      .map(([id, schedule]) => ({
+        item: allItems.find((entry) => entry.id === id),
+        qty: monthlyCount(schedule, monthDays),
+      }))
+      .filter((entry): entry is { item: (typeof allItems)[number]; qty: number } => Boolean(entry.item)),
+  }));
+  const panelMembers = memberSections.map(({ id, name, plannedItems }) => ({ id, name, count: plannedItems.length }));
+
   /** Close the panel, then scroll the basket so that the category starts under the sticky bars. */
   function goToCategory(id: CategoryId) {
     setPanelOpen(false);
@@ -114,6 +130,15 @@ export function BasketView() {
     requestAnimationFrame(() =>
       document
         .getElementById(`basket-cat-${id}`)
+        ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }),
+    );
+  }
+  function goToMember(id: string) {
+    setPanelOpen(false);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() =>
+      document
+        .getElementById(`basket-member-${id}`)
         ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }),
     );
   }
@@ -126,7 +151,9 @@ export function BasketView() {
       {panelOpen ? (
         <BasketPanel
           categories={panelCategories}
+          members={panelMembers}
           onPick={goToCategory}
+          onPickMember={goToMember}
           onClose={() => setPanelOpen(false)}
         />
       ) : null}
@@ -443,6 +470,33 @@ export function BasketView() {
         );
       })}
 
+      {memberSections.map((member) => (
+        <section
+          key={member.id}
+          id={`basket-member-${member.id}`}
+          className="scroll-mt-36 rounded-card border border-line bg-surface p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold">برنامه {member.name}</h3>
+            <span className="text-xs text-muted">{formatNumber(member.plannedItems.length)} قلم</span>
+          </div>
+          {member.plannedItems.length > 0 ? (
+            <ul className="mt-2 divide-y divide-line">
+              {member.plannedItems.map(({ item, qty }) => (
+                <li key={item.id} className="flex items-center justify-between gap-3 py-2">
+                  <span className="min-w-0 text-sm font-bold">{item.name}</span>
+                  <span className="shrink-0 text-sm tabular-nums text-muted">
+                    {formatNumber(qty)} {item.portion?.label} در ماه
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-muted">هنوز قلمی در برنامهٔ این همراه ثبت نشده است.</p>
+          )}
+        </section>
+      ))}
+
       <PurchaseHistory
         purchases={monthPurchases}
         items={allItems}
@@ -451,6 +505,21 @@ export function BasketView() {
         today={today}
         onUpdate={updatePurchase}
         onRemove={removePurchase}
+      />
+
+      <StockSection
+        items={items}
+        schedules={schedules}
+        qty={qty}
+        counts={stockCounts}
+        purchases={purchases}
+        monthly={monthly}
+        currentPrice={currentPrice}
+        today={today}
+        familyMembers={familyMembers}
+        oneOffs={oneOffs}
+        onSetStock={setStock}
+        onBuy={addPurchase}
       />
 
       {hiddenList.length > 0 ? (
