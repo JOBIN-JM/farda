@@ -1,15 +1,20 @@
-import { Target, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ShoppingBasket, Target, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import {
   formatCompact,
+  formatNumber,
   formatPercent,
   formatToman,
   persianMonthKey,
   persianMonthLabel,
 } from "@/lib/farda/format";
+import { createFamilyUsage } from "@/lib/farda/family";
 import { futurePrice, savingsPlan } from "@/lib/farda/money";
-import { useMonthPool, usePlan } from "@/lib/farda/store";
-import type { DayKey } from "@/lib/farda/calendar";
+import { oneOffsOn } from "@/lib/farda/one-off";
+import { flowsFor } from "@/lib/farda/stock";
+import { useMonthPool, usePlan, useVisibleItems } from "@/lib/farda/store";
+import { weekSuggestion } from "@/lib/farda/weekly";
+import { weekdayOf, type DayKey } from "@/lib/farda/calendar";
 import { todayKey } from "@/lib/farda/calendar";
 import { TodayCard } from "./today-card";
 import { Help, Sheet } from "./sheet";
@@ -18,10 +23,12 @@ import { useCountUp } from "./use-count-up";
 
 export function HomeView({
   onOpenGoal,
+  onOpenBasket,
   onOpenCalendar,
   onOpenFamily,
 }: {
   onOpenGoal: () => void;
+  onOpenBasket: () => void;
   onOpenCalendar: () => void;
   onOpenFamily: () => void;
 }) {
@@ -32,6 +39,13 @@ export function HomeView({
   const householdInflation = usePlan((s) => s.householdInflation);
   const checkIn = usePlan((s) => s.checkIn);
   const undoCheckIn = usePlan((s) => s.undoCheckIn);
+  const familyMembers = usePlan((s) => s.familyMembers);
+  const items = useVisibleItems();
+  const schedules = usePlan((s) => s.schedules);
+  const qty = usePlan((s) => s.qty);
+  const stockCounts = usePlan((s) => s.stockCounts);
+  const purchases = usePlan((s) => s.purchases);
+  const oneOffs = usePlan((s) => s.oneOffs);
 
   const [monthKey, setMonthKey] = useState<string | null>(null);
   const [monthLabel, setMonthLabel] = useState<string | null>(null);
@@ -67,6 +81,30 @@ export function HomeView({
       value: over ? "—" : formatCompact(left),
     },
   ];
+  const companionCount = familyMembers.length;
+  const companionItemsCount = useMemo(
+    () => familyMembers.reduce((sum, member) => sum + Object.keys(member.schedules).length, 0),
+    [familyMembers],
+  );
+  const weekWhich = today && weekdayOf(today) === 6 ? "next" : "rest";
+  const weekPeriodLabel = weekWhich === "next" ? "هفتهٔ بعد" : "این هفته";
+  const weekBuyCount = useMemo(() => {
+    if (!today) return null;
+    const familyUsage = createFamilyUsage(familyMembers);
+    const flows = flowsFor({ items, schedules, fixedQty: qty, counts: stockCounts, purchases }).map(
+      (flow) => ({
+        ...flow,
+        usage: (day: DayKey) =>
+          flow.usage(day) +
+          familyUsage(flow.item.id, day) +
+          oneOffsOn(oneOffs, day)
+            .filter((use) => use.itemId === flow.item.id)
+            .reduce((sum, use) => sum + use.qty, 0),
+      }),
+    );
+    return weekSuggestion(flows, today, weekWhich).length;
+  }, [today, familyMembers, items, schedules, qty, stockCounts, purchases, oneOffs, weekWhich]);
+
   const checked = Boolean(goal && monthKey && goal.checkInKey === monthKey);
   const progress =
     plan && goal && plan.future > 0 ? Math.min(100, (goal.saved / plan.future) * 100) : 0;
@@ -198,20 +236,53 @@ export function HomeView({
         </Card>
       )}
 
-      <button
-        type="button"
-        onClick={onOpenFamily}
-        className="flex min-h-14 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-2.5 text-start transition-colors hover:border-primary/50 md:col-span-2"
-      >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-          <Users className="size-5" aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-bold">همراهان</span>
-          <span className="block text-xs text-muted">برنامه مصرف و موجودی مشترک</span>
-        </span>
-        <span className="shrink-0 text-xs font-bold text-primary">مدیریت</span>
-      </button>
+      <div className="grid grid-cols-1 gap-3 md:col-span-2 md:grid-cols-2">
+        <button
+          type="button"
+          onClick={onOpenFamily}
+          className="flex min-h-14 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-2.5 text-start transition-colors hover:border-primary/50"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <Users className="size-5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">همراهان</span>
+            <span className="block text-xs text-muted tabular-nums">
+              {companionCount === 0
+                ? "هنوز همراهی ثبت نشده · موجودی مشترک"
+                : `${formatNumber(companionCount)} همراه · ${
+                    companionItemsCount > 0
+                      ? `${formatNumber(companionItemsCount)} قلم در برنامه مشترک`
+                      : "بدون برنامه مصرف"
+                  }`}
+            </span>
+          </span>
+          <span className="shrink-0 text-xs font-bold text-primary">
+            {companionCount === 0 ? "افزودن" : "مدیریت"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenBasket}
+          className="flex min-h-14 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-2.5 text-start transition-colors hover:border-primary/50"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <ShoppingBasket className="size-5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">موجودی و خرید هفته</span>
+            <span className="block text-xs text-muted tabular-nums">
+              {weekBuyCount === null
+                ? "در حال بررسی..."
+                : weekBuyCount > 0
+                  ? `${formatNumber(weekBuyCount)} جنس برای خرید ${weekPeriodLabel}${companionCount > 0 ? " (مشترک با همراهان)" : ""}`
+                  : `موجودی ${weekPeriodLabel} کافی است`}
+            </span>
+          </span>
+          <span className="shrink-0 text-xs font-bold text-primary">مشاهده</span>
+        </button>
+      </div>
 
       <Card className="md:col-span-2">
         <h2 className="text-title font-bold">سبد همین خانه، سال بعد</h2>

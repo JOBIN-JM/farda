@@ -157,8 +157,8 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
           <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-primary"><Users className="size-6" /></div>
         </div>
         <div className="mt-4 flex items-center justify-between gap-3">
-          <span className="text-sm text-muted">{formatNumber(members.length)} عضو</span>
-          <button type="button" onClick={() => setAdding((value) => !value)} className="flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"><Plus className="size-4" /> افزودن عضو</button>
+          <span className="text-sm text-muted">{formatNumber(members.length)} همراه</span>
+          <button type="button" onClick={() => setAdding((value) => !value)} className="flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"><Plus className="size-4" /> افزودن همراه</button>
         </div>
         {adding ? (
           <form onSubmit={addNewMember} className="mt-3 flex gap-2">
@@ -167,7 +167,7 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
           </form>
         ) : null}
         {members.length === 0 ? (
-          <div className="mt-4"><EmptyState icon={<Users className="size-6" />} text="هنوز عضوی اضافه نکرده‌ای. برای شروع، اعضای خانه را ثبت کن." /></div>
+          <div className="mt-4"><EmptyState icon={<Users className="size-6" />} text="هنوز همراهی ثبت نشده. برای شروع، همراهان خانه را اضافه کن." /></div>
         ) : (
           <div className="mt-4 space-y-3">
             {members.map((member) => {
@@ -186,12 +186,12 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
                   </div>
                   {renaming === member.id ? (
                     <form className="mt-2 flex gap-2" onSubmit={(event) => { event.preventDefault(); renameMember(member.id, renameName); setRenaming(null); }}>
-                      <input className={inputClass} value={renameName} maxLength={40} onChange={(event) => setRenameName(event.target.value)} aria-label="نام جدید عضو" />
+                      <input className={inputClass} value={renameName} maxLength={40} onChange={(event) => setRenameName(event.target.value)} aria-label="نام جدید همراه" />
                       <button type="submit" disabled={!renameName.trim()} className="min-h-11 rounded-xl bg-primary px-3 text-xs font-bold text-on-primary disabled:opacity-40">ذخیره</button>
                       <button type="button" onClick={() => setRenaming(null)} className="min-h-11 px-2 text-xs font-bold">لغو</button>
                     </form>
                   ) : null}
-                  {confirmDelete === member.id ? <p className="mt-2 rounded-lg bg-danger/10 p-2 text-xs text-danger">با تأیید، برنامه مصرف این عضو هم پاک می‌شود. <button type="button" onClick={() => { removeMember(member.id); setConfirmDelete(null); }} className="font-bold underline">حذف عضو</button></p> : null}
+                  {confirmDelete === member.id ? <p className="mt-2 rounded-lg bg-danger/10 p-2 text-xs text-danger">با تأیید، برنامه مصرف این همراه هم پاک می‌شود. <button type="button" onClick={() => { removeMember(member.id); setConfirmDelete(null); }} className="font-bold underline">حذف همراه</button></p> : null}
                   {isOpen ? (
                     <div className="mt-3 border-t border-line pt-3">
                       {memberItems.length ? <div className="space-y-2">
@@ -204,7 +204,7 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
                             </div>
                           </div>
                         ) : null)}
-                      </div> : <p className="text-sm text-muted">برای این عضو هنوز برنامه مصرفی ثبت نشده است.</p>}
+                      </div> : <p className="text-sm text-muted">برای این همراه هنوز برنامه مصرفی ثبت نشده است.</p>}
                       {availableItems.length ? (
                         <div className="mt-3">
                           <label className="mb-1 block text-sm text-muted" htmlFor={`family-item-${member.id}`}>افزودن قلم به برنامه</label>
@@ -228,7 +228,7 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
 
       <Card>
         <h2 className="text-title font-bold">نیاز کل خانه تا پایان ماه</h2>
-        <p className="mt-1 text-sm text-muted">برنامه جاری خانه و برنامه اعضا با هم جمع شده و از موجودی مشترک کم می‌شود.</p>
+        <p className="mt-1 text-sm text-muted">برنامه جاری خانه و برنامه همراهان با هم جمع شده و از موجودی مشترک کم می‌شود.</p>
         {today ? totals.length ? (
           <div className="mt-3 space-y-3">
             {totals.map(({ item, amount, stock, shortage }) => (
@@ -240,7 +240,7 @@ export function FamilyView({ onBack, onOpenBasket }: { onBack: () => void; onOpe
             <p className="text-sm font-bold">{shortageCount ? `${formatNumber(shortageCount)} قلم کسری دارد.` : "برای نیاز ثبت‌شده، موجودی کافی است."}</p>
             <button type="button" onClick={onOpenBasket} className="min-h-11 w-full rounded-xl border border-line px-4 text-sm font-bold text-primary">مشاهده سبد خرید</button>
           </div>
-        ) : <p className="mt-3 text-sm text-muted">با ثبت برنامه مصرف اعضا، نیاز ماهانه و کسری موجودی اینجا نمایش داده می‌شود.</p> : <div className="mt-3 h-24 animate-pulse rounded-xl bg-bg" />}
+        ) : <p className="mt-3 text-sm text-muted">با ثبت برنامه مصرف همراهان، نیاز ماهانه و کسری موجودی اینجا نمایش داده می‌شود.</p> : <div className="mt-3 h-24 animate-pulse rounded-xl bg-bg" />}
       </Card>
     </div>
   );

@@ -24,7 +24,8 @@ import { groupItems } from "@/lib/farda/category-groups";
 import { buildOneOff, type OneOffUse } from "@/lib/farda/one-off";
 import { calendarSummary } from "@/lib/farda/calendar-summary";
 import { splitDayUse } from "@/lib/farda/day-plan";
-import { scheduledDays, toggleDay, type Schedule } from "@/lib/farda/schedule";
+import type { FamilyMember } from "@/lib/farda/family";
+import { qtyOn, scheduledDays, toggleDay, type Schedule } from "@/lib/farda/schedule";
 import { useEffectiveOverrides, useMonthPool, usePlan, useVisibleItems } from "@/lib/farda/store";
 import { DayBudgetCard } from "./day-budget-card";
 import { CATEGORY_COLORS } from "./item-picker";
@@ -113,6 +114,7 @@ function PlannedUseCard({
   days,
   selected,
   oneOffs,
+  familyMembers,
   priceFor,
   onToggle,
   onAddOneOff,
@@ -124,6 +126,7 @@ function PlannedUseCard({
   days: DayKey[];
   selected: DayKey;
   oneOffs: OneOffUse[];
+  familyMembers: FamilyMember[];
   priceFor: (item: CatalogItem) => number;
   onToggle: (id: string, schedule: Schedule) => void;
   onAddOneOff: (itemId: string, qty: number) => void;
@@ -136,6 +139,18 @@ function PlannedUseCard({
   const { planned, others, unscheduled } = day;
   const hasSchedules = planned.length > 0 || others.length > 0;
   const nothingPlanned = planned.length === 0 && day.oneOffs.length === 0;
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  const companionUses = familyMembers
+    .map((member) => ({
+      member,
+      rows: Object.entries(member.schedules)
+        .flatMap(([itemId, schedule]) => {
+          const item = itemById.get(itemId);
+          if (!item?.portion || !scheduledDays(schedule, days).includes(selected)) return [];
+          return [{ item, qty: qtyOn(schedule, selected) }];
+        }),
+    }))
+    .filter((entry) => entry.rows.length > 0);
   const otherById = new Map(others.map((row) => [row.item.id, row]));
   const groups = groupItems([...others.map((row) => row.item), ...unscheduled]);
   const optionCount = others.length + unscheduled.length;
@@ -323,6 +338,38 @@ function PlannedUseCard({
           تغییر یک روز فقط همان روز را عوض می‌کند و جمع سبد این ماه را به‌روز می‌کند.
         </p>
       ) : null}
+
+      {familyMembers.length > 0 ? (
+        <div className="mt-3 border-t border-line pt-3">
+          <h4 className="text-xs font-bold text-muted">برنامه همراهان در این روز</h4>
+          {companionUses.length > 0 ? (
+            <ul className="mt-2 flex flex-col gap-2">
+              {companionUses.map(({ member, rows }) => (
+                <li key={member.id} className="rounded-xl bg-bg px-3 py-2">
+                  <p className="text-xs font-bold text-primary">{member.name}</p>
+                  <ul className="mt-1 flex flex-col gap-1">
+                    {rows.map(({ item, qty }) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 text-xs tabular-nums"
+                      >
+                        <span className="min-w-0 break-words font-bold text-ink">{item.name}</span>
+                        <span className="shrink-0 text-muted">
+                          {formatNumber(qty)} {item.portion?.label}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1.5 text-xs leading-5 text-muted">
+              همراهان برای این روز مصرف برنامه‌ریزی‌شده‌ای ندارند.
+            </p>
+          )}
+        </div>
+      ) : null}
     </Card>
   );
 }
@@ -341,6 +388,7 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
   const removeOneOff = usePlan((s) => s.removeOneOff);
   const overrides = useEffectiveOverrides();
   const feedPrices = usePlan((s) => s.feed?.prices);
+  const familyMembers = usePlan((s) => s.familyMembers);
   const { left: pool } = useMonthPool();
   const [today] = useState(() => todayKey());
   const [monthKey, setMonthKey] = useState(() => monthKeyOf(today));
@@ -393,25 +441,42 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
     setDetailsOpen(true);
   }
 
+  function goToToday() {
+    setMonthKey(monthKeyOf(today));
+    setPicked(today);
+    setDetailsOpen(true);
+  }
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 pb-16">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           aria-label="ماه قبل"
           onClick={() => goToMonth(-1)}
-          className="flex size-11 items-center justify-center rounded-xl border border-line bg-surface"
+          className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-surface"
         >
           <ChevronRight className="size-5" aria-hidden="true" />
         </button>
-        <h2 className="text-xl font-extrabold" aria-live="polite">
-          {monthLabelFromKey(monthKey)}
-        </h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-xl font-extrabold" aria-live="polite">
+            {monthLabelFromKey(monthKey)}
+          </h2>
+          {!isCurrentMonth ? (
+            <button
+              type="button"
+              onClick={goToToday}
+              className="min-h-9 shrink-0 rounded-full border border-primary/40 bg-primary-soft px-3 text-xs font-bold text-primary"
+            >
+              امروز
+            </button>
+          ) : null}
+        </div>
         <button
           type="button"
           aria-label="ماه بعد"
           onClick={() => goToMonth(1)}
-          className="flex size-11 items-center justify-center rounded-xl border border-line bg-surface"
+          className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-surface"
         >
           <ChevronLeft className="size-5" aria-hidden="true" />
         </button>
@@ -462,12 +527,14 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
                     setDetailsOpen(true);
                   }
                 }}
-                className={`${isToday ? "ring-2 ring-primary ring-offset-1 ring-offset-bg" : ""} flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border text-sm font-bold tabular-nums ${
+                className={`${isToday ? "ring-2 ring-primary ring-offset-1 ring-offset-bg" : ""} flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border text-sm font-bold tabular-nums transition-colors ${
                   isSelected && detailsOpen
                     ? "border-primary bg-primary text-on-primary"
-                    : isToday
-                      ? "border-primary bg-surface text-primary"
-                      : "border-line bg-surface text-ink"
+                    : isSelected
+                      ? "border-primary bg-primary-soft text-primary"
+                      : isToday
+                        ? "border-primary bg-surface text-primary"
+                        : "border-line bg-surface text-ink"
                 }`}
               >
                 {formatNumber(index + 1)}
@@ -496,7 +563,7 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
       {detailsOpen ? (
         <>
       <DayBudgetCard
-        key={selected}
+        key={`budget-${selected}`}
         day={selected}
         today={today}
         budget={budgets ? budgets[days.indexOf(selected)] : null}
@@ -507,12 +574,13 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
       />
 
       <PlannedUseCard
-        key={selected}
+        key={`planned-${selected}`}
         items={allItems}
         schedules={schedules}
         days={days}
         selected={selected}
         oneOffs={monthOneOffs}
+        familyMembers={familyMembers}
         priceFor={(item) => priceOf(item, overrides, feedPrices)}
         onToggle={(id, schedule) => setSchedule(id, toggleDay(schedule, selected, days))}
         onAddOneOff={(itemId, qty) => addOneOff({ itemId, day: selected, qty })}
@@ -520,7 +588,11 @@ export function CalendarView({ onOpenBasket }: { onOpenBasket: () => void }) {
         onOpenBasket={onOpenBasket}
       />
         </>
-      ) : null}
+      ) : (
+        <p className="text-center text-xs leading-5 text-muted">
+          برای دیدن جزئیات {formatDayLabel(selected)} دوباره روی همان روز بزن، یا روز دیگری را انتخاب کن.
+        </p>
+      )}
     </div>
   );
 }

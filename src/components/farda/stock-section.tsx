@@ -165,9 +165,18 @@ export function StockSection({
   const rows = useMemo(() => (open ? stockRows(flows, monthly, today) : []), [open, flows, monthly, today]);
   const lines = useMemo(() => weekSuggestion(flows, today, which), [flows, today, which]);
   const itemById = new Map(items.map((item) => [item.id, item]));
+  const consumersLabel = (itemId: string) => {
+    const names = familyMembers
+      .filter((member) => member.schedules[itemId] !== undefined)
+      .map((member) => member.name);
+    if (names.length === 0) return null;
+    const hasHomePlan = schedules[itemId] !== undefined || (qty[itemId] ?? 0) > 0;
+    const parts = hasHomePlan ? ["خانه", ...names] : names;
+    return `در برنامه: ${parts.join("، ")}`;
+  };
 
   return (
-    <section className="rounded-card border border-line bg-surface">
+    <section id="basket-stock" className="scroll-mt-20 rounded-card border border-line bg-surface">
       <button
         type="button"
         aria-expanded={open}
@@ -178,6 +187,7 @@ export function StockSection({
           <span className="block font-bold">موجودی خانه و خرید هفته</span>
           <span className="block text-xs leading-5 text-muted">
             {lines.length > 0 ? `${formatNumber(lines.length)} جنس برای خرید` : "چیزی برای خرید نیست"}
+            {familyMembers.length > 0 ? " · مشترک با برنامه همراهان" : ""}
           </span>
         </span>
         <ChevronDown className={`size-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
@@ -215,6 +225,7 @@ export function StockSection({
                   const item = itemById.get(line.id);
                   if (!item) return null;
                   const price = currentPrice(item);
+                  const consumers = consumersLabel(line.id);
                   return (
                     <li key={line.id} className="flex items-center justify-between gap-3 rounded-xl bg-bg px-3 py-2">
                       <div className="min-w-0">
@@ -224,6 +235,9 @@ export function StockSection({
                           {item.portion ? ` · کمبود ${amount(line.buy)} ${item.portion.label}` : ""}
                           {" · "}≈ {formatToman(Math.round(line.buyUnits * price))}
                         </p>
+                        {consumers ? (
+                          <p className="text-xs leading-5 text-muted">{consumers}</p>
+                        ) : null}
                       </div>
                       <button
                         type="button"

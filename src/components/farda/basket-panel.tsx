@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, Users, X } from "lucide-react";
 import type { CategoryId } from "@/lib/farda/catalog";
 import { formatCompact, formatNumber } from "@/lib/farda/format";
 import { CATEGORY_COLORS } from "./item-picker";
@@ -9,10 +9,8 @@ export type PanelMember = { id: string; name: string; count: number };
 
 /**
  * A panel that slides in from the side of the basket with the categories, each in its own colour with how
- * many items it holds, what it costs this month and its share of the basket. Tapping one closes the panel
- * and the basket scrolls to that category.
- * It is a plain list of sections on purpose: a section for people (what to buy for each person) can be added next to
- * the categories later.
+ * many items it holds, what it costs this month and its share of the basket, followed by each companion's
+ * planned items. Tapping one closes the panel and the basket scrolls to that section.
  */
 export function BasketPanel({
   categories,
@@ -119,29 +117,55 @@ export function BasketPanel({
           </ul>
         </nav>
         {members.length > 0 ? (
-          <section>
-            <h3 className="mb-2 text-sm font-bold">برنامه همراهان</h3>
-            <ul className="flex flex-col gap-2">
-              {members.map((member) => (
-                <li key={member.id}>
-                  <button
-                    type="button"
-                    onClick={() => leave(() => onPickMember(member.id))}
-                    className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 text-start"
-                  >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary">
-                      {member.name.slice(0, 1)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold">{member.name}</span>
-                      <span className="block text-xs text-muted">{formatNumber(member.count)} قلم در برنامه</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <section className="border-t border-line pt-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold">برنامه همراهان</h3>
+              <span className="text-xs text-muted tabular-nums">
+                {formatNumber(members.length)} همراه
+              </span>
+            </div>
+            <nav aria-label="برنامه همراهان">
+              <ul className="flex flex-col gap-2">
+                {members.map((member) => (
+                  <li key={member.id}>
+                    <button
+                      type="button"
+                      onClick={() => leave(() => onPickMember(member.id))}
+                      className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 text-start transition-colors hover:border-primary/50"
+                    >
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary">
+                        {member.name.slice(0, 1)}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-bold">{member.name}</span>
+                        <span className="block text-xs text-muted tabular-nums">
+                          {member.count > 0
+                            ? `${formatNumber(member.count)} قلم در برنامه`
+                            : "بدون برنامه مصرف"}
+                        </span>
+                      </span>
+                      <ChevronLeft className="size-4 shrink-0 text-muted" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </section>
-        ) : null}
+        ) : (
+          <section className="border-t border-line pt-3">
+            <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <Users className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold">همراهی ثبت نشده</p>
+                <p className="mt-0.5 text-xs leading-5 text-muted">
+                  برای تفکیک برنامه مصرف هر نفر، از بخش «همراهان» در خانه اضافه‌اش کن.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
       </aside>
     </div>
   );

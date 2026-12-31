@@ -1,3 +1,4 @@
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import type { DayBudget, Expense } from "@/lib/farda/budget";
 import type { DayKey } from "@/lib/farda/calendar";
@@ -73,6 +74,7 @@ export function DayBudgetCard({
 }) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   return (
     <Card>
@@ -143,11 +145,37 @@ export function DayBudgetCard({
             ),
           )}
         </ul>
+      ) : day <= today ? (
+        <p className="mt-3 text-xs leading-5 text-muted">هنوز خرجی برای این روز ثبت نشده است.</p>
       ) : null}
 
       <div className="mt-3 border-t border-line pt-3">
         {day <= today ? (
-          <ExpenseForm onAdd={onAdd} />
+          <>
+            <div className={adding ? undefined : "hidden"}>
+              <ExpenseForm
+                onAdd={(amount, note) => {
+                  onAdd(amount, note);
+                  setAdding(false);
+                }}
+                onCancel={() => setAdding(false)}
+              />
+            </div>
+            {!adding ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditId(null);
+                  setConfirmId(null);
+                  setAdding(true);
+                }}
+                className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary-soft px-4 text-sm font-bold text-primary"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                ثبت خرج برای این روز
+              </button>
+            ) : null}
+          </>
         ) : (
           <p className="text-xs leading-5 text-muted">خرج روزهای آینده را همان روز ثبت کن.</p>
         )}

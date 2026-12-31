@@ -39,6 +39,8 @@ export function AppShell() {
   const [tab, setTab] = useState<TabId>("home");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [familyOpen, setFamilyOpen] = useState(false);
+  const [basketScrollTarget, setBasketScrollTarget] = useState<"stock" | null>(null);
+  const skipScrollTop = useRef(false);
   const [hydrated, setHydrated] = useState(false);
   const qty = usePlan((s) => s.qty);
   const schedules = usePlan((s) => s.schedules);
@@ -97,12 +99,17 @@ export function AppShell() {
   ]);
 
   useEffect(() => {
+    if (skipScrollTop.current) {
+      skipScrollTop.current = false;
+      return;
+    }
     window.scrollTo(0, 0);
   }, [tab, settingsOpen, familyOpen]);
 
   const openTab = (id: TabId) => {
     setSettingsOpen(false);
     setFamilyOpen(false);
+    if (id !== "basket") setBasketScrollTarget(null);
     setTab(id);
   };
   const title = settingsOpen
@@ -169,11 +176,21 @@ export function AppShell() {
               {tab === "home" ? (
                 <HomeView
                   onOpenGoal={() => setTab("goal")}
+                  onOpenBasket={() => {
+                    skipScrollTop.current = true;
+                    setBasketScrollTarget("stock");
+                    openTab("basket");
+                  }}
                   onOpenCalendar={() => setTab("calendar")}
                   onOpenFamily={() => setFamilyOpen(true)}
                 />
               ) : null}
-              {tab === "basket" ? <BasketView /> : null}
+              {tab === "basket" ? (
+                <BasketView
+                  scrollTarget={basketScrollTarget}
+                  onConsumeScrollTarget={() => setBasketScrollTarget(null)}
+                />
+              ) : null}
               {tab === "calendar" ? <CalendarView onOpenBasket={() => setTab("basket")} /> : null}
               {tab === "goal" ? <GoalView /> : null}
               {tab === "report" ? <ReportView /> : null}

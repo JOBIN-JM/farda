@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, List, Pencil, Plus, Repeat, Settings2, ShoppingCart } from "lucide-react";
 import {
   CATEGORIES,
@@ -36,7 +36,13 @@ import { ScheduleEditor } from "./schedule-editor";
 import { Stepper } from "./ui";
 import { useCountUp } from "./use-count-up";
 
-export function BasketView() {
+export function BasketView({
+  scrollTarget = null,
+  onConsumeScrollTarget,
+}: {
+  scrollTarget?: "stock" | null;
+  onConsumeScrollTarget?: () => void;
+} = {}) {
   const qty = usePlan((s) => s.qty);
   const setQty = usePlan((s) => s.setQty);
   const schedules = usePlan((s) => s.schedules);
@@ -117,9 +123,13 @@ export function BasketView() {
     plannedItems: Object.entries(member.schedules)
       .map(([id, schedule]) => ({
         item: allItems.find((entry) => entry.id === id),
+        schedule,
         qty: monthlyCount(schedule, monthDays),
       }))
-      .filter((entry): entry is { item: (typeof allItems)[number]; qty: number } => Boolean(entry.item)),
+      .filter(
+        (entry): entry is { item: (typeof allItems)[number]; schedule: (typeof member.schedules)[string]; qty: number } =>
+          Boolean(entry.item),
+      ),
   }));
   const panelMembers = memberSections.map(({ id, name, plannedItems }) => ({ id, name, count: plannedItems.length }));
 
@@ -145,6 +155,18 @@ export function BasketView() {
   const share = budget > 0 ? Math.round((total / budget) * 100) : 0;
   const left = budget - total;
   const shownTotal = useCountUp(total);
+
+  useEffect(() => {
+    if (scrollTarget !== "stock") return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const frame = requestAnimationFrame(() => {
+      document
+        .getElementById("basket-stock")
+        ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      onConsumeScrollTarget?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scrollTarget, onConsumeScrollTarget]);
 
   return (
     <div className="flex flex-col gap-5 pb-28">
@@ -470,32 +492,72 @@ export function BasketView() {
         );
       })}
 
-      {memberSections.map((member) => (
-        <section
-          key={member.id}
-          id={`basket-member-${member.id}`}
-          className="scroll-mt-36 rounded-card border border-line bg-surface p-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-bold">برنامه {member.name}</h3>
-            <span className="text-xs text-muted">{formatNumber(member.plannedItems.length)} قلم</span>
+      {memberSections.length > 0 ? (
+        <section aria-labelledby="basket-companions-heading" className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 id="basket-companions-heading" className="text-title font-extrabold">
+              برنامه همراهان
+            </h3>
+            <span className="text-xs text-muted tabular-nums">
+              {formatNumber(memberSections.length)} همراه
+            </span>
           </div>
-          {member.plannedItems.length > 0 ? (
-            <ul className="mt-2 divide-y divide-line">
-              {member.plannedItems.map(({ item, qty }) => (
-                <li key={item.id} className="flex items-center justify-between gap-3 py-2">
-                  <span className="min-w-0 text-sm font-bold">{item.name}</span>
-                  <span className="shrink-0 text-sm tabular-nums text-muted">
-                    {formatNumber(qty)} {item.portion?.label} در ماه
+          <p className="text-xs leading-5 text-muted">
+            برنامه هر همراه جداگانه ثبت می‌شود و در جمع سبد و خرید هفته از موجودی مشترک خانه حساب می‌شود.
+          </p>
+          {memberSections.map((member) => (
+            <section
+              key={member.id}
+              id={`basket-member-${member.id}`}
+              className="scroll-mt-20 rounded-card border border-line bg-surface p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-extrabold text-primary">
+                    {member.name.slice(0, 1)}
                   </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-2 text-sm text-muted">هنوز قلمی در برنامهٔ این همراه ثبت نشده است.</p>
-          )}
+                  <h4 className="truncate font-bold">برنامه {member.name}</h4>
+                </div>
+                <span className="shrink-0 text-xs text-muted tabular-nums">
+                  {member.plannedItems.length > 0
+                    ? `${formatNumber(member.plannedItems.length)} قلم`
+                    : "بدون برنامه"}
+                </span>
+              </div>
+              {member.plannedItems.length > 0 ? (
+                <ul className="mt-2 divide-y divide-line">
+                  {member.plannedItems.map(({ item, schedule, qty }) => (
+                    <li key={item.id} className="flex items-start justify-between gap-3 py-2">
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 size-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: CATEGORY_COLORS[item.category].solid }}
+                        />
+                        <div className="min-w-0">
+                          <p className="min-w-0 break-words text-sm font-bold">{item.name}</p>
+                          {item.portion ? (
+                            <p className="text-xs leading-5 text-muted">
+                              {describeSchedule(schedule, item.portion.label)}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-end text-xs font-bold tabular-nums text-muted">
+                        {formatNumber(qty)} {item.portion?.label} در ماه
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-sm text-muted">
+                  هنوز قلمی در برنامهٔ این همراه ثبت نشده است.
+                </p>
+              )}
+            </section>
+          ))}
         </section>
-      ))}
+      ) : null}
 
       <PurchaseHistory
         purchases={monthPurchases}

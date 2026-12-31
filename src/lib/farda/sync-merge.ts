@@ -150,7 +150,7 @@ const LABELS: Partial<Record<keyof SyncData, string>> = {
   householdInflation: "تورم خانه",
   goals: "هدف‌ها",
   activeGoalId: "هدف فعال",
-  familyMembers: "اعضای خانواده و برنامه مصرف",
+  familyMembers: "همراهان و برنامه مصرف",
 };
 
 function countDifference(before: Map<string, unknown>, after: Map<string, unknown>) {
