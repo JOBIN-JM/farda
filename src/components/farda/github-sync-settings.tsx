@@ -11,8 +11,15 @@ import {
   type GithubConfig,
 } from "@/lib/farda/github-config";
 import { githubRemote } from "@/lib/farda/github-remote";
-import { readSyncMeta } from "@/lib/farda/sync-meta";
-import { describeError, syncNow, useGithubStatus } from "@/lib/farda/use-github-sync";
+import { describeConflictKind } from "@/lib/farda/sync-conflict";
+import { readSyncMeta, writeSyncMeta, type PendingSync } from "@/lib/farda/sync-meta";
+import {
+  applyResolvedConflicts,
+  chooseConflictSide,
+  describeError,
+  syncNow,
+  useGithubStatus,
+} from "@/lib/farda/use-github-sync";
 import { Card, Skeleton } from "./ui";
 import { buttonClass, inputClass, passwordProps } from "./sync-form";
 
@@ -39,16 +46,21 @@ export function GithubSyncSettings() {
   const [error, setError] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
+  const [pendingSync, setPendingSync] = useState<PendingSync | null>(null);
   const status = useGithubStatus();
 
   // Read after mount so the server and the first client render match.
   useEffect(() => {
     setConfig(readGithubConfig());
-    setLastSyncAt(readSyncMeta().lastSyncAt);
+    const meta = readSyncMeta();
+    setLastSyncAt(meta.lastSyncAt);
+    setPendingSync(meta.pendingSync);
     setReady(true);
   }, []);
   useEffect(() => {
-    if (status.phase === "ok") setLastSyncAt(readSyncMeta().lastSyncAt);
+    const meta = readSyncMeta();
+    if (status.phase === "ok") setLastSyncAt(meta.lastSyncAt);
+    setPendingSync(meta.pendingSync);
   }, [status.phase, status.at]);
 
   async function connect() {
@@ -90,8 +102,23 @@ export function GithubSyncSettings() {
     setBusy(false);
   }
 
+  function pickConflict(key: string, side: "local" | "remote") {
+    chooseConflictSide(key, side);
+    setPendingSync(readSyncMeta().pendingSync);
+  }
+
+  async function applyConflicts() {
+    setBusy(true);
+    await applyResolvedConflicts();
+    setPendingSync(readSyncMeta().pendingSync);
+    setBusy(false);
+  }
+
   function disconnect() {
     clearGithubConfig();
+    const meta = readSyncMeta();
+    if (meta.pendingSync) writeSyncMeta({ ...meta, pendingSync: null });
+    setPendingSync(null);
     setConfig(null);
     setConfirmOff(false);
     useGithubStatus.setState({ phase: "off", message: null });
@@ -172,22 +199,156 @@ export function GithubSyncSettings() {
           <p className="text-sm" dir="ltr">
             {config.repo}
           </p>
-          <p className="text-xs leading-5 text-muted" aria-live="polite">
+          <p
+            className={`text-xs leading-5 ${status.phase === "error" ? "text-danger" : "text-muted"}`}
+            aria-live="polite"
+          >
             {status.phase === "syncing"
               ? "در حال همگام‌سازی…"
-              : status.phase === "choice"
+              : status.phase === "error"
                 ? status.message
-                : status.phase === "error"
-                  ? status.message
-                  : [
-                      status.message,
-                      lastSyncAt ? `آخرین همگام‌سازی: ${timeText(lastSyncAt)}` : "هنوز همگام نشده.",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
+                : pendingSync
+                  ? (() => {
+                      const remaining = pendingSync.conflicts.filter(
+                        (c) => !pendingSync.choices[c.key],
+                      ).length;
+                      return remaining > 0
+                        ? `تعارض همگام‌سازی: ${formatNumber(remaining)} مورد نیازمند تصمیم‌گیری`
+                        : "همهٔ تعارض‌ها انتخاب شده‌اند؛ برای تکمیل همگام‌سازی «اعمال تصمیم‌ها و همگام‌سازی» را بزن.";
+                    })()
+                  : status.phase === "conflict"
+                    ? status.message
+                    : status.phase === "choice"
+                      ? status.message
+                      : [
+                          status.message,
+                          lastSyncAt ? `آخرین همگام‌سازی: ${timeText(lastSyncAt)}` : "هنوز همگام نشده.",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
           </p>
 
-          {status.phase === "choice" ? (
+          {pendingSync ? (
+            <div className="flex flex-col gap-3 rounded-xl border border-line bg-bg p-3">
+              {(() => {
+                const totalCount = pendingSync.conflicts.length;
+                const resolvedCount = pendingSync.conflicts.filter((c) => pendingSync.choices[c.key]).length;
+                const remainingCount = totalCount - resolvedCount;
+                const allResolved = remainingCount === 0;
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-bold">
+                        {allResolved
+                          ? "همهٔ تعارض‌ها انتخاب شدند"
+                          : `${formatNumber(remainingCount)} از ${formatNumber(totalCount)} مورد نیازمند تصمیم‌گیری`}
+                      </p>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+                          allResolved ? "bg-primary-soft text-primary" : "bg-surface text-muted"
+                        }`}
+                      >
+                        {formatNumber(resolvedCount)} / {formatNumber(totalCount)} حل‌شده
+                      </span>
+                    </div>
+                    <p className="text-xs leading-5 text-muted">
+                      تا پیش از انتخاب تکلیف هر مورد، هیچ داده‌ای بازنویسی نمی‌شود.
+                    </p>
+                    <ul className="flex flex-col gap-2.5">
+                      {pendingSync.conflicts.map((conflict) => {
+                        const chosen = pendingSync.choices[conflict.key];
+                        return (
+                          <li
+                            key={conflict.key}
+                            className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs text-muted">{conflict.sectionLabel}</p>
+                                <p className="break-words text-sm font-bold">{conflict.itemLabel}</p>
+                                <p className="mt-0.5 text-xs text-muted">
+                                  {describeConflictKind(conflict.kind)}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
+                                  chosen
+                                    ? "bg-primary-soft text-primary"
+                                    : "bg-bg text-muted"
+                                }`}
+                              >
+                                {chosen
+                                  ? chosen === "local"
+                                    ? "حل‌شده: این دستگاه"
+                                    : "حل‌شده: گیت‌هاب"
+                                  : "حل‌نشده"}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              <button
+                                type="button"
+                                aria-pressed={chosen === "local"}
+                                onClick={() => pickConflict(conflict.key, "local")}
+                                className={`flex min-h-14 flex-col items-start justify-center gap-1 rounded-xl border px-3 py-2 text-start transition-colors ${
+                                  chosen === "local"
+                                    ? "border-primary bg-primary-soft"
+                                    : "border-line bg-bg"
+                                }`}
+                              >
+                                <span className="text-xs font-bold text-primary">
+                                  حفظ نسخه این دستگاه
+                                </span>
+                                <span className="break-words text-xs leading-5 text-ink">
+                                  {conflict.localSummary}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={chosen === "remote"}
+                                onClick={() => pickConflict(conflict.key, "remote")}
+                                className={`flex min-h-14 flex-col items-start justify-center gap-1 rounded-xl border px-3 py-2 text-start transition-colors ${
+                                  chosen === "remote"
+                                    ? "border-primary bg-primary-soft"
+                                    : "border-line bg-bg"
+                                }`}
+                              >
+                                <span className="text-xs font-bold text-primary">
+                                  پذیرفتن نسخه گیت‌هاب
+                                </span>
+                                <span className="break-words text-xs leading-5 text-ink">
+                                  {conflict.remoteSummary}
+                                </span>
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <button
+                        type="button"
+                        disabled={!allResolved || busy || status.phase === "syncing"}
+                        onClick={() => void applyConflicts()}
+                        className={`${buttonClass} flex-1 bg-primary text-on-primary disabled:opacity-40`}
+                      >
+                        {busy || status.phase === "syncing"
+                          ? "در حال اعمال…"
+                          : "اعمال تصمیم‌ها و همگام‌سازی"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || status.phase === "syncing"}
+                        onClick={() => void syncNow({ force: true })}
+                        className={`${buttonClass} border border-line bg-surface`}
+                      >
+                        بررسی دوباره
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          ) : status.phase === "choice" ? (
             <div className="flex flex-col gap-2 rounded-xl bg-bg p-3">
               <p className="text-xs leading-5 text-muted">
                 <span className="font-bold">مثل ابر شود:</span> این دستگاه دقیقاً مثل فایل روی

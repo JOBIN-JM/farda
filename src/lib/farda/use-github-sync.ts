@@ -5,7 +5,7 @@ import { RemoteError, githubRemote } from "./github-remote";
 import { runSync, type FirstMode } from "./github-sync";
 import { usePlan } from "./store";
 import { pickSyncData } from "./sync-data";
-import { fingerprintOf } from "./sync-merge";
+import { applyConflictResolutions, fingerprintOf } from "./sync-merge";
 import { readSyncMeta, writeSyncMeta } from "./sync-meta";
 
 /**
@@ -13,7 +13,7 @@ import { readSyncMeta, writeSyncMeta } from "./sync-meta";
  * github-sync.ts (tested without a network); this file only reads and writes the device and picks the moments.
  */
 
-export type SyncPhase = "off" | "idle" | "syncing" | "ok" | "error" | "choice";
+export type SyncPhase = "off" | "idle" | "syncing" | "ok" | "error" | "choice" | "conflict";
 
 type Status = {
   phase: SyncPhase;
@@ -50,18 +50,39 @@ export function describeError(error: unknown): string {
 /** True when this device holds something the last shared version does not. */
 export function hasUnsyncedChanges(): boolean {
   const meta = readSyncMeta();
+  if (meta.pendingSync) return false;
   if (meta.base === null) return true;
   return fingerprintOf(meta.base) !== fingerprintOf(pickSyncData(usePlan.getState()));
+}
+
+export function chooseConflictSide(key: string, side: "local" | "remote"): void {
+  const meta = readSyncMeta();
+  if (!meta.pendingSync) return;
+  writeSyncMeta({
+    ...meta,
+    pendingSync: {
+      ...meta.pendingSync,
+      choices: { ...meta.pendingSync.choices, [key]: side },
+    },
+  });
 }
 
 let running = false;
 let again = false;
 
 /** One round now. Safe to call from anywhere and often: a second call while one runs just asks for another round after it. */
-export async function syncNow(options: { firstMode?: FirstMode } = {}): Promise<void> {
+export async function syncNow(options: { firstMode?: FirstMode; force?: boolean } = {}): Promise<void> {
   const config = readGithubConfig();
   if (!config) {
     set({ phase: "off", message: null });
+    return;
+  }
+  const initialMeta = readSyncMeta();
+  if (initialMeta.pendingSync && !options.force) {
+    set({
+      phase: "conflict",
+      message: `${initialMeta.pendingSync.conflicts.length.toLocaleString("fa-IR")} مورد تعارض نیازمند تصمیم‌گیری است.`,
+    });
     return;
   }
   if (running) {
@@ -87,6 +108,34 @@ export async function syncNow(options: { firstMode?: FirstMode } = {}): Promise<
         set({ phase: "choice", message: "روی گیت‌هاب از قبل فایلی هست و این دستگاه هنوز با آن همگام نشده." });
         return;
       }
+      if (run.status === "conflicts") {
+        const fresh = readSyncMeta();
+        const prevChoices = fresh.pendingSync?.choices ?? {};
+        const keptChoices: Record<string, "local" | "remote"> = {};
+        for (const c of run.conflicts) {
+          if (prevChoices[c.key]) keptChoices[c.key] = prevChoices[c.key];
+        }
+        writeSyncMeta({
+          ...fresh,
+          pendingSync: {
+            base: run.base,
+            merged: run.merged,
+            tombstones: run.tombstones,
+            remoteData: run.remoteData,
+            remoteTombstones: run.remoteTombstones,
+            remoteSavedAt: run.remoteSavedAt,
+            remoteModifiedAt: run.remoteModifiedAt,
+            localFingerprint: startedPrint,
+            conflicts: run.conflicts,
+            choices: keptChoices,
+          },
+        });
+        set({
+          phase: "conflict",
+          message: `${run.conflicts.length.toLocaleString("fa-IR")} مورد تعارض نیازمند تصمیم‌گیری است.`,
+        });
+        return;
+      }
       if (run.status === "failed") {
         set({ phase: "error", message: FAILED_MESSAGE[run.reason], at: Date.now() });
         return;
@@ -103,7 +152,14 @@ export async function syncNow(options: { firstMode?: FirstMode } = {}): Promise<
       const after = pickSyncData(usePlan.getState());
       const fresh = readSyncMeta();
       const now = Date.now();
-      writeSyncMeta({ ...fresh, base: structuredClone(after), lastSyncAt: now, modifiedAt: Math.max(fresh.modifiedAt, run.modifiedAt) });
+      writeSyncMeta({
+        ...fresh,
+        base: structuredClone(after),
+        tombstones: run.tombstones,
+        pendingSync: null,
+        lastSyncAt: now,
+        modifiedAt: Math.max(fresh.modifiedAt, run.modifiedAt),
+      });
       set({
         phase: "ok",
         at: now,
@@ -122,6 +178,40 @@ export async function syncNow(options: { firstMode?: FirstMode } = {}): Promise<
       setTimeout(() => void syncNow(), 3000);
     }
   }
+}
+
+export async function applyResolvedConflicts(): Promise<void> {
+  const meta = readSyncMeta();
+  const pending = meta.pendingSync;
+  if (!pending) return;
+  if (!pending.conflicts.every((c) => pending.choices[c.key])) return;
+
+  const currentLocal = pickSyncData(usePlan.getState());
+  if (fingerprintOf(currentLocal) !== pending.localFingerprint) {
+    // Local data changed while resolving conflicts: re-evaluate against latest GitHub without losing local edits.
+    await syncNow({ force: true });
+    return;
+  }
+
+  const now = Date.now();
+  const resolved = applyConflictResolutions({
+    data: pending.merged,
+    tombstones: pending.tombstones,
+    conflicts: pending.conflicts,
+    choices: pending.choices,
+    now,
+  });
+
+  writeSyncMeta({
+    ...meta,
+    undo: currentLocal,
+    base: structuredClone(pending.remoteData),
+    tombstones: resolved.tombstones,
+    pendingSync: null,
+    modifiedAt: now,
+  });
+  usePlan.getState().applySyncData(resolved.data);
+  await syncNow({ force: true });
 }
 
 const CHANGE_DELAY_MS = 15_000;
