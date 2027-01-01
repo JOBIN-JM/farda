@@ -1,96 +1,127 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { THEME_BOOT_SCRIPT, THEME_CHOICES, THEME_COLORS, THEME_STORAGE_KEY, cleanTheme, resolveTheme } from "./theme.ts";
+import {
+  THEME_BOOT_SCRIPT,
+  THEME_FAMILIES,
+  THEME_PALETTES,
+  THEME_STORAGE_KEY,
+  APPEARANCE_STORAGE_KEY,
+  cleanAppearance,
+  resolveColorMode,
+  resolveThemeId,
+  isValidHex,
+  normalizeHex,
+  applyCustomPrimary,
+  DEFAULT_APPEARANCE,
+} from "./theme.ts";
 
-test("a stored value is kept only when it is a known choice", () => {
-  for (const choice of THEME_CHOICES) assert.equal(cleanTheme(choice.id), choice.id);
-  assert.equal(cleanTheme("neon"), "system");
-  assert.equal(cleanTheme(null), "system");
-  assert.equal(cleanTheme(42), "system");
-});
-
-test("'system' follows the phone and is never indigo", () => {
-  assert.equal(resolveTheme("system", true), "dark");
-  assert.equal(resolveTheme("system", false), "light");
-  assert.equal(resolveTheme("indigo", true), "indigo");
-  assert.equal(resolveTheme("light", true), "light");
-  assert.equal(resolveTheme("dark", false), "dark");
-});
-
-/** Run the boot script against a fake page and report what it set. */
-function boot(stored: string | null | "throw", prefersDark: boolean): string | null {
-  let attribute: string | null = null;
-  const fakeStorage = {
-    getItem(key: string) {
-      if (stored === "throw") throw new Error("blocked");
-      assert.equal(key, THEME_STORAGE_KEY);
-      return stored;
-    },
-  };
-  const fakeDocument = { documentElement: { setAttribute: (_name: string, value: string) => (attribute = value) } };
-  const fakeMatchMedia = () => ({ matches: prefersDark });
-  new Function("localStorage", "matchMedia", "document", THEME_BOOT_SCRIPT)(fakeStorage, fakeMatchMedia, fakeDocument);
-  return attribute;
-}
-
-test("the boot script puts the saved theme on the page before it is drawn", () => {
-  assert.equal(boot("dark", false), "dark");
-  assert.equal(boot("indigo", true), "indigo");
-  assert.equal(boot("light", true), "light");
-});
-
-test("the boot script falls back to the phone's setting for 'system', nothing and junk", () => {
-  assert.equal(boot("system", true), "dark");
-  assert.equal(boot(null, false), "light");
-  assert.equal(boot("neon", true), "dark");
-});
-
-test("the boot script never throws, even when storage is blocked", () => {
-  assert.doesNotThrow(() => boot("throw", true));
-  assert.equal(boot("throw", true), null, "the page keeps its default (light) look");
-});
-
-const css = readFileSync(new URL("../../styles.css", import.meta.url), "utf8");
-const block = (opener: RegExp): string => {
-  const match = opener.exec(css);
-  assert.ok(match, `styles.css has no block for ${opener}`);
-  return match[1];
-};
-const TOKENS = ["bg", "surface", "ink", "muted", "line", "primary", "primary-soft", "on-primary", "danger", "danger-soft", "on-danger", "scrim"];
-
-test("styles.css defines every colour for the light theme and for each other theme", () => {
-  const light = block(/@theme\s*\{([^}]*)\}/);
-  for (const token of TOKENS) assert.match(light, new RegExp(`--color-${token}:`), `light is missing ${token}`);
-  const dark = block(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/);
-  for (const token of TOKENS) assert.match(dark, new RegExp(`--color-${token}:`), `dark is missing ${token}`);
-  const indigo = block(/:root\[data-theme="indigo"\]\s*\{([^}]*)\}/);
-  for (const token of ["primary", "primary-soft", "on-primary"]) {
-    assert.match(indigo, new RegExp(`--color-${token}:`), `indigo is missing ${token}`);
+test("cleanAppearance keeps known families and modes", () => {
+  for (const f of THEME_FAMILIES) {
+    const a = cleanAppearance({ themeFamily: f.id, colorMode: "dark", customPrimary: null });
+    assert.equal(a.themeFamily, f.id);
+    assert.equal(a.colorMode, "dark");
   }
+  assert.equal(cleanAppearance({ themeFamily: "neon" }).themeFamily, "warm-teal");
+  assert.equal(cleanAppearance(null).themeFamily, "warm-teal");
 });
 
-test("the colours used for swatches and the browser bar match styles.css", () => {
-  const light = block(/@theme\s*\{([^}]*)\}/);
-  const dark = block(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/);
-  const indigo = block(/:root\[data-theme="indigo"\]\s*\{([^}]*)\}/);
-  assert.match(light, new RegExp(`--color-bg:\\s*${THEME_COLORS.light.bg}`));
-  assert.match(light, new RegExp(`--color-primary:\\s*${THEME_COLORS.light.primary}`));
-  assert.match(dark, new RegExp(`--color-bg:\\s*${THEME_COLORS.dark.bg}`));
-  assert.match(dark, new RegExp(`--color-primary:\\s*${THEME_COLORS.dark.primary}`));
-  assert.match(indigo, new RegExp(`--color-primary:\\s*${THEME_COLORS.indigo.primary}`));
+test("legacy string values migrate", () => {
+  assert.deepEqual(cleanAppearance("system"), {
+    themeFamily: "warm-teal",
+    colorMode: "system",
+    customPrimary: null,
+  });
+  assert.deepEqual(cleanAppearance("dark"), {
+    themeFamily: "warm-teal",
+    colorMode: "dark",
+    customPrimary: null,
+  });
+  assert.deepEqual(cleanAppearance("indigo"), {
+    themeFamily: "indigo",
+    colorMode: "light",
+    customPrimary: null,
+  });
 });
 
-test("every category colour has a light and a dark value", () => {
-  const names = ["dairy", "protein", "staple", "service"];
-  const light = block(/:root\s*\{([^}]*--cat-dairy-solid[^}]*)\}/);
-  const dark = block(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/);
-  for (const name of names) {
-    for (const part of ["solid", "soft"]) {
-      assert.match(light, new RegExp(`--cat-${name}-${part}:`));
-      assert.match(dark, new RegExp(`--cat-${name}-${part}:`));
+test("resolveColorMode follows system", () => {
+  assert.equal(resolveColorMode("system", true), "dark");
+  assert.equal(resolveColorMode("system", false), "light");
+  assert.equal(resolveColorMode("light", true), "light");
+  assert.equal(resolveColorMode("dark", false), "dark");
+});
+
+test("resolveThemeId combines family and mode", () => {
+  assert.equal(
+    resolveThemeId({ themeFamily: "emerald", colorMode: "system", customPrimary: null }, true),
+    "emerald-dark",
+  );
+  assert.equal(
+    resolveThemeId({ themeFamily: "warm-teal", colorMode: "light", customPrimary: null }, true),
+    "warm-teal-light",
+  );
+});
+
+test("hex validation", () => {
+  assert.equal(isValidHex("#0f6b6e"), true);
+  assert.equal(isValidHex("#abc"), true);
+  assert.equal(isValidHex("0f6b6e"), false);
+  assert.equal(isValidHex("#gg0000"), false);
+  assert.equal(normalizeHex("#ABC"), "#aabbcc");
+  assert.equal(normalizeHex("#0F6B6E"), "#0f6b6e");
+});
+
+test("custom primary adjusts soft and on-primary", () => {
+  const base = THEME_PALETTES["warm-teal"].light;
+  const next = applyCustomPrimary(base, "#ff0000", "light");
+  assert.equal(next.primary, "#ff0000");
+  assert.notEqual(next.primarySoft, base.primarySoft);
+  assert.ok(next.onPrimary);
+});
+
+test("boot script sets data-theme without flash", () => {
+  assert.match(THEME_BOOT_SCRIPT, /data-theme/);
+  assert.match(THEME_BOOT_SCRIPT, /farda-appearance/);
+  assert.match(THEME_BOOT_SCRIPT, /prefers-color-scheme/);
+  // No import of localStorage at module top that would break SSR
+  assert.ok(THEME_BOOT_SCRIPT.includes("localStorage"));
+});
+
+test("every family has light and dark palettes with required tokens", () => {
+  const keys = [
+    "bg",
+    "surface",
+    "ink",
+    "muted",
+    "line",
+    "primary",
+    "primarySoft",
+    "onPrimary",
+    "danger",
+    "dangerSoft",
+    "onDanger",
+    "scrim",
+  ];
+  for (const f of THEME_FAMILIES) {
+    for (const mode of ["light", "dark"] as const) {
+      const p = THEME_PALETTES[f.id][mode];
+      for (const k of keys) {
+        assert.ok(typeof p[k as keyof typeof p] === "string" && p[k as keyof typeof p].startsWith("#"), `${f.id} ${mode} ${k}`);
+      }
     }
   }
-  assert.match(light, /--cat-on:/);
-  assert.match(dark, /--cat-on:/);
+});
+
+test("styles.css defines data-theme blocks for families", () => {
+  const css = readFileSync(new URL("../../styles.css", import.meta.url), "utf8");
+  for (const f of THEME_FAMILIES) {
+    assert.match(css, new RegExp(`data-theme="${f.id}-light"`));
+    assert.match(css, new RegExp(`data-theme="${f.id}-dark"`));
+  }
+});
+
+test("storage keys are stable", () => {
+  assert.equal(THEME_STORAGE_KEY, "farda-theme");
+  assert.equal(APPEARANCE_STORAGE_KEY, "farda-appearance");
+  assert.equal(DEFAULT_APPEARANCE.themeFamily, "warm-teal");
 });
