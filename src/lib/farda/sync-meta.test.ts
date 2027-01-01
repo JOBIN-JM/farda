@@ -8,7 +8,15 @@ import { usePlan } from "./store.ts";
 test("missing or damaged meta starts fresh with a new device id", () => {
   for (const raw of [null, undefined, "x", 5, [], {}]) {
     const meta = cleanSyncMeta(raw, () => "new-id");
-    assert.deepEqual(meta, { deviceId: "new-id", modifiedAt: 0, base: null, lastSyncAt: null, undo: null });
+    assert.deepEqual(meta, {
+      deviceId: "new-id",
+      modifiedAt: 0,
+      base: null,
+      lastSyncAt: null,
+      undo: null,
+      tombstones: {},
+      pendingSync: null,
+    });
   }
 });
 
